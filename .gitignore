@@ -1,0 +1,17 @@
+# ---- 資料與模型（太大或屬於資料，不進 git） ----
+*.zip
+*.pt
+*.mp4
+*.avi
+*.mov
+videos/
+work/
+data/
+models/history/
+
+# ---- 自動產生的檔案 ----
+__pycache__/
+*.pyc
+*.json.bak
+config/roi_mask.png
+config/*_preview.jpg

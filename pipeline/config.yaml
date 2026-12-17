@@ -1,0 +1,77 @@
+# ===== 盤子分割 pipeline 設定（所有程式共用） =====
+
+# ---------- 模型 ----------
+model: D:/AI_train/models/current_best.pt
+imgsz: 640
+device: cpu              # 有 NVIDIA GPU 可改 0
+retina_masks: true       # 用原圖解析度輸出遮罩，邊緣較精準（建議保持 true）
+
+# ---------- 類別（編號固定，不要改） ----------
+classes:
+  plate: {id: 0, enabled: true}
+  food:  {id: 1, enabled: false}   # 菜品開關：改 true 後，建資料集會多輸出 food 類別
+
+# ---------- 鏡頭 ----------
+camera: 1                # 鏡頭編號（0 = 第一支，1 = 第二支／USB 鏡頭）
+width: 1280
+height: 720
+camera_fps: 30
+camera_exposure: auto    # auto＝自動；數字＝手動曝光（-5≈1/32 秒、-6≈1/64、-7≈1/128；越小越不糊但越暗）。錄影時按 [ ] 調整會自動存回這裡
+record_video: false      # 啟動時就錄原始影片（執行中按 r 也可切換）
+
+# ROI：只保留輸送帶範圍（外面塗黑、裁到範圍外框）
+# 格式和 D:/AI/plate_detect/detector_config/*.json 相同（0~1 正規化頂點），可以互相複製使用
+# 目前這份是從 plate_detect 的 windows_aoi.json（1 號鏡頭用的）複製過來的
+# 重畫：python pipeline/make_roi.py；留空 = 不套 ROI
+roi_file: D:/AI_train/config/roi.json
+roi_crop: true
+
+# 前處理：和 plate_detect 的 clean_contrast 完全一樣（先亮度再對比，ROI 外保持全黑）
+# 模型看到的、存下來拿去訓練的，都是處理後的畫面
+preprocess:
+  mode: clean_contrast   # none = 不調整
+  brightness: -45        # 對應 plate_detect 的 CLEAN_CONTRAST_BRIGHTNESS
+  contrast: 45           # 對應 plate_detect 的 CLEAN_CONTRAST_CONTRAST
+
+# ---------- 盤子精修 ----------
+# 模型給的遮罩像方框時（舊模型就是這樣），用顏色在框內找出真正的盤面、挖掉菜
+# auto = 遮罩像方框才修（建議）；always = 每個盤子都修；off = 不修
+refine: auto
+refine_box_thr: 0.88     # 遮罩面積 / 外框面積 超過這個值就算「像方框」（橢圓約 0.785）
+
+# ---------- 追蹤與分流 ----------
+tracker: bytetrack.yaml
+conf_low: 0.30           # 低於此值視為沒偵測到
+conf_high: 0.70          # 介於 low~high 的盤子 → 送審
+area_jump: 0.25          # 同一個盤子面積與上一格相差超過 25% → 送審（遮罩突然缺角/溢出）
+aspect_jump: 0.25        # 同一個盤子外框長寬比突然變化超過 25% → 送審
+box_mask_iou: 0.85       # 模型預測框 vs 遮罩外框 IoU 低於此值 → 送審（遮罩與框不一致）
+border_margin: 12        # 距畫面邊緣幾像素內算「碰到邊緣」（被切到的盤子，不用來判斷漏偵測）
+food_hull_ratio: 0.93    # 遮罩面積 / 凸包面積 低於此值（盤子缺一塊）→ 判定「疑似有菜」（統計空盤/有菜用）
+
+# ---------- 影片切圖 ----------
+sample_every: 0.33       # 錄好的影片每幾秒挑一格（在那段時間內挑最清楚的）
+sample_dedup_dist: 3     # 和上一張幾乎一樣就不存（輸送帶停住時）；越大跳過越多
+
+# ---------- 存檔節流（邊錄邊標模式） ----------
+min_interval:            # 同一類存檔最少間隔（秒）
+  review: 0.5
+  confident: 1.0
+  empty: 15.0
+dedup_hash_dist: 6       # 與上一張存檔的畫面差異（dHash 漢明距離）小於此值就不存
+
+# ---------- 通知 ----------
+notify_every: 20         # 錄影中每累積幾張待審就通知一次（0 = 只在結束時通知）
+open_report_on_exit: true
+
+# ---------- 建資料集 ----------
+base_coco: D:/AI_train/coco-segmentation.zip   # 原始人工標註（含固定驗證集）
+include_confident: true  # 高信心自動標註是否直接加入訓練
+drive_dir: ""            # Google Drive 同步資料夾，例如 G:/我的雲端硬碟/AI_train；留空 = 不複製
+
+# ---------- 路徑 ----------
+sessions_dir: D:/AI_train/work/sessions
+releases_dir: D:/AI_train/data/releases
+videos_dir: D:/AI_train/videos/raw
+models_dir: D:/AI_train/models
+log_detections: true     # 每格輸出 detections.jsonl（追蹤 ID、外框、信心），給後續系統使用

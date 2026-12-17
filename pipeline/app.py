@@ -1,0 +1,540 @@
+"""盤子標註主控台：把所有步驟放在同一個視窗（簡約風格）。
+
+啟動：雙擊桌面的「盤子標註工具」，或 D:/AI_train/盤子標註工具.bat
+各步驟實際上還是呼叫 pipeline/ 裡的程式（錄影、審查會另外開畫面視窗），
+執行過程的文字在「紀錄」裡。
+"""
+from __future__ import annotations
+
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog, messagebox
+import tkinter as tk
+
+PIPE = Path(__file__).resolve().parent
+ROOT = PIPE.parent
+CFG_PATH = PIPE / "config.yaml"
+sys.path.insert(0, str(PIPE))
+
+from common import load_config, read_json  # noqa: E402
+
+PY = Path(sys.executable).with_name("python.exe")
+PY = PY if PY.exists() else Path(sys.executable)
+NO_WINDOW = 0x08000000 if os.name == "nt" else 0
+
+# ---- 簡約配色：黑白灰＋一個強調色 ----
+BG = "#FFFFFF"
+FG = "#111111"
+MUTED = "#8A8A8A"
+LINE = "#EEEEEE"
+HOVER = "#F5F5F5"
+ACCENT = "#111111"        # 主要按鈕（黑底白字）
+ALERT = "#D9480F"         # 待審張數
+FAM = "Microsoft JhengHei UI"
+
+
+# ---------------- 設定檔：只改值、保留註解 ----------------
+def set_cfg_value(key: str, value: str):
+    text = CFG_PATH.read_text(encoding="utf-8")
+    pat = re.compile(rf"^(\s*{re.escape(key)}:\s*)([^#\n]*?)(\s*#.*)?$", re.M)
+    if not pat.search(text):
+        raise KeyError(key)
+    text = pat.sub(lambda m: m.group(1) + value + (m.group(3) or ""), text, count=1)
+    CFG_PATH.write_text(text, encoding="utf-8")
+
+
+def count_pending(cfg) -> int:
+    n = 0
+    for jp in Path(cfg["sessions_dir"]).glob("*/review/*.json"):
+        try:
+            d = read_json(jp)
+        except Exception:
+            continue
+        f = d.get("flags", {})
+        has_check = any(s.get("label") == "_check" for s in d.get("shapes", []))
+        if not (f.get("discard") or (f.get("reviewed") and not has_check)):
+            n += 1
+    return n
+
+
+# ---------------- 扁平元件 ----------------
+class Flat(tk.Label):
+    """扁平按鈕。kind: primary（黑底）/ secondary（細框）/ link（純文字）"""
+
+    def __init__(self, parent, text, command, kind="secondary", size=10):
+        self.kind, self.command, self.enabled = kind, command, True
+        if kind == "primary":
+            self.c = dict(bg=ACCENT, fg="#FFFFFF", hover="#333333")
+            kw = dict(padx=16, pady=6, font=(FAM, size, "bold"))
+        elif kind == "secondary":
+            self.c = dict(bg=BG, fg=FG, hover=HOVER)
+            kw = dict(padx=12, pady=5, font=(FAM, size), highlightthickness=1, highlightbackground="#DDDDDD")
+        else:
+            self.c = dict(bg=BG, fg=MUTED, hover=BG)
+            kw = dict(padx=4, pady=5, font=(FAM, size, "underline"))
+        super().__init__(parent, text=text, bg=self.c["bg"], fg=self.c["fg"], cursor="hand2", **kw)
+        self.bind("<Enter>", lambda e: self.enabled and self.configure(
+            bg=self.c["hover"], fg=FG if kind == "link" else self.c["fg"]))
+        self.bind("<Leave>", lambda e: self.configure(bg=self.c["bg"], fg=self.c["fg"] if self.enabled else "#BBBBBB"))
+        self.bind("<Button-1>", lambda e: self.enabled and self.command())
+
+    def set_enabled(self, on: bool):
+        self.enabled = on
+        if self.kind == "primary":
+            self.configure(bg=ACCENT if on else "#CCCCCC")
+        else:
+            self.configure(fg=self.c["fg"] if on else "#BBBBBB")
+        self.configure(cursor="hand2" if on else "arrow")
+
+
+class App(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title("盤子標註")
+        self.configure(bg=BG)
+        self.k = self.winfo_fpixels("1i") / 96.0
+        self.geometry(f"{int(800 * self.k)}x{int(770 * self.k)}")
+        self.minsize(int(680 * self.k), int(560 * self.k))
+
+        self.proc: subprocess.Popen | None = None
+        self.task_name = ""
+        self.q: queue.Queue = queue.Queue()
+        self.task_buttons: list[Flat] = []
+        self.log_open = False
+        self.queue_tasks: list = []          # 等著依序執行的工作
+        self.new_videos: list[str] = []      # 這次錄影錄好的影片
+
+        self._build_header()
+        self._build_steps()
+        self._build_footer()
+
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.after(100, self._drain)
+        self.refresh()
+        self.after(10000, self._auto_refresh)
+
+    # ---------- 標題列 ----------
+    def _build_header(self):
+        top = tk.Frame(self, bg=BG)
+        top.pack(fill="x", padx=28, pady=(22, 0))
+        tk.Label(top, text="盤子標註", bg=BG, fg=FG, font=(FAM, 18, "bold")).pack(side="left")
+        Flat(top, "設定", self.open_settings, kind="link").pack(side="right")
+        Flat(top, "教學", lambda: self.open_path(ROOT / "docs" / "使用教學.html"), kind="link").pack(side="right")
+
+        st = tk.Frame(self, bg=BG)
+        st.pack(fill="x", padx=28, pady=(4, 14))
+        self.v_status = tk.StringVar()
+        tk.Label(st, textvariable=self.v_status, bg=BG, fg=MUTED, font=(FAM, 9)).pack(side="left")
+        self.cam_btn = Flat(st, "", self.pick_camera, kind="link", size=9)
+        self.cam_btn.pack(side="left")
+        self.v_pending = tk.StringVar()
+        self.pending_lbl = tk.Label(st, textvariable=self.v_pending, bg=BG, fg=ALERT, font=(FAM, 9, "bold"))
+        self.pending_lbl.pack(side="right")
+        tk.Frame(self, bg=LINE, height=1).pack(fill="x", padx=28)
+
+    # ---------- 步驟列表 ----------
+    def _row(self, parent, num, title, hint):
+        row = tk.Frame(parent, bg=BG)
+        row.pack(fill="x", pady=0)
+        inner = tk.Frame(row, bg=BG)
+        inner.pack(fill="x", pady=9)
+        tk.Label(inner, text=num, bg=BG, fg="#C8C8C8", font=(FAM, 15), width=2, anchor="w").pack(side="left", anchor="n")
+        txt = tk.Frame(inner, bg=BG)
+        txt.pack(side="left", fill="x", expand=True, padx=(6, 12))
+        tk.Label(txt, text=title, bg=BG, fg=FG, font=(FAM, 11, "bold"), anchor="w").pack(fill="x")
+        tk.Label(txt, text=hint, bg=BG, fg=MUTED, font=(FAM, 9), anchor="w", justify="left",
+                 wraplength=int(440 * self.k)).pack(fill="x")
+        acts = tk.Frame(inner, bg=BG)
+        acts.pack(side="right", anchor="n")
+        links = tk.Frame(txt, bg=BG)
+        links.pack(fill="x", anchor="w")
+        tk.Frame(row, bg=LINE, height=1).pack(fill="x")
+        return acts, links
+
+    def _add(self, parent, text, cmd, kind="secondary", task=True, side="left"):
+        b = Flat(parent, text, cmd, kind=kind)
+        b.pack(side=side, padx=(0, 6) if side == "left" else (6, 0))
+        if task:
+            self.task_buttons.append(b)
+        return b
+
+    def _build_steps(self):
+        body = tk.Frame(self, bg=BG)
+        body.pack(fill="x", padx=28)
+
+        a, l = self._row(body, "1", "輸送帶範圍", "已套用 plate_detect 的 ROI 與亮度／對比。鏡頭移動過才需要重畫。")
+        self._add(a, "重畫", lambda: self.run("重畫 ROI", ["make_roi.py", "--source", self.cam]), side="right")
+        self._add(a, "預覽", lambda: self.run("預覽處理後畫面", ["make_roi.py", "--show", "--source", self.cam]),
+                  side="right")
+
+        a, l = self._row(body, "2", "錄影", "只錄影不跑模型，畫面最順。R 開始/停止　[ ] 調曝光（拖影就按 [）　Q 結束")
+        self._add(a, "開始錄影", lambda: self.run("錄影", ["record.py", "--source", self.cam]),
+                  kind="primary", side="right")
+        self._add(l, "邊錄邊標（舊方式）", lambda: self.run("邊錄邊標", ["live_capture.py", "--source", self.cam]),
+                  kind="link")
+
+        a, l = self._row(body, "3", "切圖標註", "影片每 0.33 秒挑最清楚的一格，模型自動標註並挑出要審查的")
+        self._add(a, "選擇影片", self.pick_videos, side="right")
+        self._add(l, "處理最新的影片", self.latest_video, kind="link")
+        self._add(l, "影片資料夾", lambda: self.open_path(self.cfg["videos_dir"]), kind="link", task=False)
+
+        a, l = self._row(body, "4", "審查標註", "在瀏覽器開啟標註工具：多邊形、智慧框選、筆刷、縮放。空白鍵確認、K 丟棄、? 看快捷鍵")
+        self.btn_review = self._add(a, "開始審查", lambda: self.run("標註工具", ["label_server.py"]),
+                                    kind="primary", side="right")
+        self._add(l, "抽查高信心", lambda: self.run("標註工具（高信心）", ["label_server.py", "--bucket", "confident"]),
+                  kind="link")
+        self._add(l, "審查報告", lambda: self.run("審查報告", ["review_report.py"]), kind="link")
+        self._add(l, "舊版工具", lambda: self.run("審查標註（舊版）", ["review_tool.py"]), kind="link")
+
+        a, l = self._row(body, "5", "建立資料集", "原始標註＋審好的資料 → dataset_vNNN.zip")
+        self._add(a, "建立", lambda: self.run("建立資料集", ["build_dataset.py"]), side="right")
+        self._add(l, "開啟資料夾", lambda: self.open_path(self.cfg["releases_dir"]), kind="link", task=False)
+
+        a, l = self._row(body, "6", "訓練", "在 Colab 執行 notebook，完成後把 best.pt 下載回來")
+        self._add(l, "notebook 位置", lambda: self.open_path(ROOT), kind="link", task=False)
+        self._add(l, "Google Drive", self.open_drive, kind="link", task=False)
+
+        a, l = self._row(body, "7", "換版", "新模型在固定驗證集上比較好才換上，舊的自動備份")
+        self._add(a, "選擇 best.pt", self.run_promote, side="right")
+        self._add(l, "只評估", self.run_evaluate, kind="link")
+        self._add(l, "模型資料夾", lambda: self.open_path(ROOT / "models"), kind="link", task=False)
+        self._add(l, "錄影資料夾", lambda: self.open_path(self.cfg["sessions_dir"]), kind="link", task=False)
+
+    # ---------- 底部：狀態＋可收合的紀錄 ----------
+    def _build_footer(self):
+        self.footer = tk.Frame(self, bg=BG)
+        self.footer.pack(fill="both", expand=True, padx=28, pady=(10, 18))
+        bar = tk.Frame(self.footer, bg=BG)
+        bar.pack(fill="x")
+        self.dot = tk.Label(bar, text="●", bg=BG, fg="#CCCCCC", font=(FAM, 9))
+        self.dot.pack(side="left")
+        self.v_task = tk.StringVar(value="待命")
+        tk.Label(bar, textvariable=self.v_task, bg=BG, fg=MUTED, font=(FAM, 9)).pack(side="left", padx=(4, 0))
+        self.toggle = Flat(bar, "顯示紀錄", self.toggle_log, kind="link", size=9)
+        self.toggle.pack(side="right")
+        self.btn_stop = Flat(bar, "停止", self.stop, kind="link", size=9)
+        self.btn_stop.pack(side="right", padx=(0, 8))
+        self.btn_stop.set_enabled(False)
+
+        self.logbox = tk.Frame(self.footer, bg=BG)
+        self.txt = tk.Text(self.logbox, height=8, wrap="word", font=("Consolas", 9), bg="#FAFAFA", fg="#333333",
+                           relief="flat", bd=0, padx=10, pady=8, highlightthickness=1, highlightbackground=LINE)
+        sb = tk.Scrollbar(self.logbox, command=self.txt.yview, relief="flat", bd=0, width=10)
+        self.txt.configure(yscrollcommand=sb.set)
+        self.txt.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+
+    def toggle_log(self):
+        self.log_open = not self.log_open
+        if self.log_open:
+            self.logbox.pack(fill="both", expand=True, pady=(8, 0))
+            self.toggle.configure(text="隱藏紀錄")
+        else:
+            self.logbox.pack_forget()
+            self.toggle.configure(text="顯示紀錄")
+
+    def log(self, s: str):
+        for ln in s.splitlines():
+            if ln.startswith("VIDEO:"):
+                self.new_videos.append(ln[6:].strip())
+            if ln.startswith("標註工具：http"):
+                self.server_url = ln.split("：", 1)[1].strip()
+        self.txt.insert("end", s)
+        self.txt.see("end")
+        last = s.strip().splitlines()[-1] if s.strip() else ""
+        if last and self.proc and self.proc.poll() is None:
+            self.v_task.set(f"{self.task_name}　{last[:70]}")
+
+    # ---------- 設定視窗 ----------
+    def open_settings(self):
+        w = tk.Toplevel(self, bg=BG)
+        w.title("設定")
+        w.transient(self)
+        w.resizable(False, False)
+        f = tk.Frame(w, bg=BG)
+        f.pack(padx=28, pady=22)
+        tk.Label(f, text="設定", bg=BG, fg=FG, font=(FAM, 14, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 12))
+        c = self.cfg
+        pre = c.get("preprocess") or {}
+        fields = [
+            ("brightness", "亮度", pre.get("brightness", 0), "plate_detect 的 CLEAN_CONTRAST_BRIGHTNESS"),
+            ("contrast", "對比", pre.get("contrast", 0), "plate_detect 的 CLEAN_CONTRAST_CONTRAST"),
+            ("sample_every", "切圖間隔（秒）", c.get("sample_every", 0.33), "影片每幾秒挑最清楚的一格"),
+            ("camera_exposure", "曝光", c.get("camera_exposure", "auto"), "auto＝自動；-6、-7…越小越不糊但越暗（錄影時按 [ ] 也會存）"),
+            ("conf_high", "送審信心門檻", c.get("conf_high"), "低於這個值就送審（0～1）"),
+            ("notify_every", "通知頻率", c.get("notify_every"), "每幾張待審通知一次，0＝只在結束時"),
+            ("drive_dir", "Google Drive 資料夾", c.get("drive_dir") or "", "資料集會自動複製到這裡"),
+        ]
+        vs = {}
+        r = 1
+        for key, label, val, hint in fields:
+            tk.Label(f, text=label, bg=BG, fg=FG, font=(FAM, 10)).grid(row=r, column=0, sticky="w", pady=(6, 0))
+            v = tk.StringVar(value=str(val))
+            e = tk.Entry(f, textvariable=v, width=34 if key == "drive_dir" else 10, relief="flat", bg="#F5F5F5",
+                         fg=FG, font=(FAM, 10), highlightthickness=1, highlightbackground="#E5E5E5",
+                         highlightcolor="#999999", insertbackground=FG)
+            e.grid(row=r, column=1, sticky="w", padx=(16, 0), pady=(6, 0), ipady=3)
+            if key == "drive_dir":
+                Flat(f, "選擇", lambda v_=v: v_.set((filedialog.askdirectory(parent=w) or v_.get()).replace("\\", "/")),
+                     kind="link", size=9).grid(row=r, column=2, padx=(6, 0), pady=(6, 0))
+            tk.Label(f, text=hint, bg=BG, fg=MUTED, font=(FAM, 8)).grid(row=r + 1, column=1, columnspan=2, sticky="w",
+                                                                        padx=(16, 0))
+            vs[key] = v
+            r += 2
+        inc = tk.BooleanVar(value=bool(c.get("include_confident")))
+        tk.Checkbutton(f, text="高信心的自動標註直接加入訓練", variable=inc, bg=BG, fg=FG, activebackground=BG,
+                       selectcolor=BG, font=(FAM, 10), bd=0, highlightthickness=0).grid(
+            row=r, column=0, columnspan=3, sticky="w", pady=(12, 0))
+        rf = tk.BooleanVar(value=c.get("refine", "auto") != "off")
+        tk.Checkbutton(f, text="盤子精修（遮罩像方框時用顏色修成盤面）", variable=rf, bg=BG, fg=FG,
+                       activebackground=BG, selectcolor=BG, font=(FAM, 10), bd=0, highlightthickness=0).grid(
+            row=r + 1, column=0, columnspan=3, sticky="w", pady=(4, 0))
+        btns = tk.Frame(f, bg=BG)
+        btns.grid(row=r + 2, column=0, columnspan=3, sticky="w", pady=(18, 0))
+
+        def save():
+            try:
+                b, ct = float(vs["brightness"].get()), float(vs["contrast"].get())
+                ch, ne = float(vs["conf_high"].get()), int(vs["notify_every"].get())
+                se = float(vs["sample_every"].get())
+                ex = vs["camera_exposure"].get().strip().lower()
+                if ex != "auto":
+                    ex = str(float(ex))
+                if not (0 < ch < 1) or not (-255 <= b <= 255) or not (-255 < ct < 259) or ne < 0 or not (0 < se <= 10):
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror("設定", "格式不對：亮度 -255～255、對比 -255～258、信心 0～1、通知 ≥ 0、"
+                                             "切圖間隔 0～10 秒、曝光填 auto 或數字", parent=w)
+                return
+            fmt = lambda x: str(int(x)) if float(x).is_integer() else str(x)  # noqa: E731
+            set_cfg_value("brightness", fmt(b))
+            set_cfg_value("contrast", fmt(ct))
+            set_cfg_value("conf_high", f"{ch:.2f}")
+            set_cfg_value("notify_every", str(ne))
+            set_cfg_value("sample_every", f"{se:g}")
+            set_cfg_value("camera_exposure", ex)
+            set_cfg_value("include_confident", "true" if inc.get() else "false")
+            set_cfg_value("refine", "auto" if rf.get() else "off")
+            set_cfg_value("drive_dir", '"' + vs["drive_dir"].get().strip().replace("\\", "/") + '"')
+            self.log("設定已儲存。\n")
+            self.refresh()
+            w.destroy()
+
+        Flat(btns, "儲存", save, kind="primary").pack(side="left")
+        Flat(btns, "取消", w.destroy).pack(side="left", padx=(8, 0))
+        Flat(btns, "完整設定檔", lambda: self.open_path(CFG_PATH), kind="link", size=9).pack(side="left", padx=(12, 0))
+        w.grab_set()
+
+    # ---------- 執行子程式 ----------
+    @property
+    def cam(self):
+        return str(self.cfg.get("camera", 1))
+
+    def run(self, name, args):
+        if (self.proc and self.proc.poll() is None and self.task_name.startswith("標註工具")
+                and name.startswith("標註工具") and getattr(self, "server_url", None)):
+            import webbrowser
+            webbrowser.open(self.server_url)          # 標註工具已經開著：直接再打開網頁
+            return
+        if self.proc and self.proc.poll() is None:
+            messagebox.showinfo("請稍候", f"「{self.task_name}」還在執行中，結束後再開始下一個。")
+            return
+        env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
+        self.txt.insert("end", f"\n— {datetime.now():%H:%M:%S} {name} —\n")
+        try:
+            self.proc = subprocess.Popen([str(PY), "-u", *args], cwd=PIPE, env=env, stdout=subprocess.PIPE,
+                                         stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        except OSError as e:
+            self.log(f"無法啟動：{e}\n")
+            return
+        self.task_name = name
+        self.v_task.set(f"{name}　執行中")
+        self.dot.configure(fg="#2F9E44")
+        self.btn_stop.set_enabled(True)
+        for b in self.task_buttons:
+            b.set_enabled(False)
+        if name.startswith("標註工具"):
+            self.btn_review.set_enabled(True)         # 分頁不小心關掉時，可以再按一次打開
+        threading.Thread(target=self._reader, args=(self.proc,), daemon=True).start()
+
+    def _reader(self, proc):
+        buf = b""
+        while True:
+            ch = proc.stdout.read1(4096)
+            if not ch:
+                break
+            buf += ch
+            parts = re.split(rb"[\r\n]", buf)
+            buf = parts.pop()
+            for line in parts:
+                if line.strip():
+                    self.q.put(("line", line.decode("utf-8", "replace") + "\n"))
+        if buf.strip():
+            self.q.put(("line", buf.decode("utf-8", "replace") + "\n"))
+        self.q.put(("done", proc.wait()))
+
+    def _drain(self):
+        try:
+            while True:
+                kind, val = self.q.get_nowait()
+                if kind == "line":
+                    self.log(val)
+                else:
+                    ok = val == 0
+                    self.txt.insert("end", f"— {self.task_name} 結束{'' if ok else f'（代碼 {val}）'} —\n")
+                    self.txt.see("end")
+                    self.v_task.set(f"{self.task_name} 完成" if ok else f"{self.task_name} 有錯誤，請看紀錄")
+                    self.dot.configure(fg="#CCCCCC" if ok else ALERT)
+                    if not ok and not self.log_open:
+                        self.toggle_log()
+                    self.btn_stop.set_enabled(False)
+                    for b in self.task_buttons:
+                        b.set_enabled(True)
+                    self.refresh()
+                    self._after_task(ok)
+        except queue.Empty:
+            pass
+        self.after(100, self._drain)
+
+    def _after_task(self, ok):
+        if self.task_name == "錄影" and self.new_videos:
+            vids, self.new_videos = self.new_videos, []
+            if messagebox.askyesno("切圖標註", f"錄好 {len(vids)} 段影片。\n要現在每 {self.every} 秒切圖並自動標註嗎？"):
+                self.extract(vids)
+            return
+        if self.queue_tasks and ok:
+            name, args = self.queue_tasks.pop(0)
+            self.run(name, args)
+        elif self.queue_tasks:
+            self.queue_tasks.clear()
+
+    @property
+    def every(self):
+        return self.cfg.get("sample_every", 0.33)
+
+    def extract(self, videos):
+        tasks = [(f"切圖標註 {Path(v).name}（{k + 1}/{len(videos)}）",
+                  ["live_capture.py", "--source", str(v), "--every", str(self.every), "--no-show"])
+                 for k, v in enumerate(videos)]
+        self.queue_tasks = tasks[1:]
+        self.run(*tasks[0])
+
+    def pick_videos(self):
+        fs = filedialog.askopenfilenames(title="選擇影片（可多選）", initialdir=self.cfg["videos_dir"],
+                                         filetypes=[("影片", "*.mp4 *.avi *.mov *.mkv"), ("全部", "*.*")])
+        if fs:
+            self.extract(list(fs))
+
+    def latest_video(self):
+        vids = sorted(Path(self.cfg["videos_dir"]).glob("*.mp4"), key=lambda p: p.stat().st_mtime)
+        if not vids:
+            messagebox.showinfo("切圖標註", "影片資料夾裡還沒有影片，先按「開始錄影」。")
+            return
+        v = vids[-1]
+        done = (Path(self.cfg["sessions_dir"]) / v.stem).exists()
+        if done and not messagebox.askyesno("切圖標註", f"{v.name} 已經切過了，要再切一次嗎？"):
+            return
+        self.extract([v])
+
+    def stop(self):
+        if not (self.proc and self.proc.poll() is None):
+            return
+        extra = "\n\n錄影建議在錄影畫面按 Q 結束，才會產生審查報告。" if self.task_name == "錄影" else ""
+        if messagebox.askyesno("停止", f"確定要停止「{self.task_name}」？{extra}"):
+            self.queue_tasks.clear()
+            self.proc.terminate()
+
+    # ---------- 各按鈕 ----------
+    def pick_camera(self):
+        m = tk.Menu(self, tearoff=0, bg=BG, fg=FG, activebackground=HOVER, activeforeground=FG, bd=0, font=(FAM, 10))
+        for i in range(4):
+            m.add_command(label=f"{i} 號鏡頭", command=lambda i_=i: self.set_camera(i_))
+        m.tk_popup(self.cam_btn.winfo_rootx(), self.cam_btn.winfo_rooty() + self.cam_btn.winfo_height())
+
+    def set_camera(self, i):
+        set_cfg_value("camera", str(i))
+        self.txt.insert("end", f"預設鏡頭改成 {i} 號。\n")
+        self.refresh()
+
+    def run_promote(self):
+        f = filedialog.askopenfilename(title="選擇新的 best.pt", filetypes=[("模型", "*.pt")])
+        if f:
+            self.run("比較並換版", ["promote.py", f])
+
+    def run_evaluate(self):
+        fs = filedialog.askopenfilenames(title="選擇要評估的模型（可多選）", filetypes=[("模型", "*.pt")])
+        if fs:
+            self.run("評估", ["evaluate.py", *fs])
+
+    def open_drive(self):
+        d = self.cfg.get("drive_dir")
+        if not d:
+            messagebox.showinfo("Google Drive", "還沒設定 Google Drive 資料夾，請到右上角「設定」填寫。")
+            return
+        self.open_path(d)
+
+    def open_path(self, p):
+        p = Path(p)
+        if not p.exists():
+            if p.suffix:
+                messagebox.showinfo("找不到", f"找不到：{p}")
+                return
+            p.mkdir(parents=True, exist_ok=True)
+        os.startfile(str(p))
+
+    # ---------- 狀態 ----------
+    def _set_pending(self, n):
+        self.v_pending.set(f"{n} 張待審" if n else "沒有待審")
+        self.pending_lbl.configure(fg=ALERT if n else MUTED)
+        self.btn_review.configure(text=f"開始審查　{n}" if n else "開始審查")
+
+    def refresh(self):
+        try:
+            self.cfg = load_config()
+        except Exception as e:
+            messagebox.showerror("設定檔錯誤", f"讀不到 config.yaml：{e}")
+            return
+        c = self.cfg
+        m = Path(c["model"])
+        model = f"{m.name}（{datetime.fromtimestamp(m.stat().st_mtime):%m/%d}）" if m.exists() else "找不到模型"
+        rels = sorted(Path(c["releases_dir"]).glob("dataset_v*.zip"))
+        data = rels[-1].stem.replace("dataset_", "") if rels else "無"
+        roi = "ROI 已設定" if c.get("roi_file") and Path(c["roi_file"]).exists() else "ROI 未設定"
+        self.v_status.set(f"模型 {model}　·　資料集 {data}　·　{roi}　·　")
+        self.cam_btn.configure(text=f"{self.cam} 號鏡頭")
+        self._set_pending(count_pending(c))
+
+    def _auto_refresh(self):
+        if not (self.proc and self.proc.poll() is None):
+            try:
+                self._set_pending(count_pending(self.cfg))
+            except Exception:
+                pass
+        self.after(10000, self._auto_refresh)
+
+    def on_close(self):
+        if self.proc and self.proc.poll() is None:
+            if not messagebox.askyesno("離開", f"「{self.task_name}」還在執行，要一起停止並離開嗎？"):
+                return
+            self.proc.terminate()
+        self.destroy()
+
+
+def main():
+    if os.name == "nt":
+        try:
+            import ctypes
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)   # 高解析度螢幕字不會糊
+        except Exception:
+            pass
+    App().mainloop()
+
+
+if __name__ == "__main__":
+    main()

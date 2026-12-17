@@ -1,0 +1,691 @@
+<!DOCTYPE html><html lang='zh-Hant'><head><meta charset='utf-8'><title>盤子分割模型使用教學</title><style>body{font-family:'Microsoft JhengHei','Segoe UI',sans-serif;max-width:900px;margin:32px auto;padding:0 20px;line-height:1.7;color:#222}
+h1{font-size:26px;border-bottom:2px solid #ddd;padding-bottom:8px}h2{font-size:21px;margin-top:36px;border-bottom:1px solid #eee;padding-bottom:4px}h3{font-size:17px;margin-top:24px}
+table{border-collapse:collapse;margin:12px 0;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f3f4f6}
+code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:90%}pre{background:#f3f4f6;padding:10px 14px;border-radius:6px;overflow-x:auto}pre code{padding:0}
+img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body><h1>盤子分割模型：邊錄邊標與重新訓練使用教學</h1>
+<p>更新日期：2026-12-17</p>
+<h2>概覽</h2>
+<p>這套流程先讓你目前的模型自動標註，你只需要修改它不確定的地方；修好的資料再拿去重新訓練，模型就會一輪比一輪準。除了訓練在 Colab 上跑，其他步驟都在本機完成，不依賴 Roboflow。</p>
+<p><img alt="流程圖" src="流程圖.png" /></p>
+<p>第一次使用前，先完成「環境安裝」，再照「第一次使用」重新訓練一次。之後每一輪都照這張圖的 1 到 6 走。</p>
+<h3>主控台：所有步驟在同一個視窗</h3>
+<p>平常只要打開<strong>桌面上的「盤子標註工具」</strong>（或是雙擊 <code>D:\AI_train\盤子標註工具.bat</code>），所有步驟都在這個視窗裡：</p>
+<ul>
+<li><strong>最上方</strong>：目前的模型、最新資料集版本、ROI 狀態、鏡頭編號（點一下可以切換），右邊是待審張數（每 10 秒自動更新）。右上角有「教學」和「設定」。</li>
+<li><strong>中間 1～7</strong>：每一步一列，右邊是主要按鈕，標題下方的灰色連結是其他功能。<ul>
+<li>1 輸送帶範圍：預覽處理後畫面、重畫 ROI</li>
+<li>2 錄影：只錄影、不跑模型（也保留「邊錄邊標」舊方式）</li>
+<li>3 切圖標註：影片每 0.33 秒挑最清楚的一格，自動標註</li>
+<li>4 審查標註：開始審查（按鈕上會顯示待審張數），以及抽查高信心、重看全部、審查報告</li>
+<li>5 建立資料集</li>
+<li>6 訓練：打開 notebook 和 Google Drive 資料夾（訓練本身在 Colab 跑）</li>
+<li>7 換版：選擇新的 best.pt 比較後換版，或只評估</li>
+</ul>
+</li>
+<li><strong>設定</strong>：切圖間隔、曝光、亮度、對比、送審門檻、通知頻率、Google Drive 資料夾、高信心資料是否直接加入訓練、盤子精修開關。</li>
+<li><strong>最下方</strong>：目前執行狀態（綠點＝執行中）。「顯示紀錄」可以看完整輸出；執行出錯時紀錄會自動打開。一次只能執行一個工作。</li>
+</ul>
+<p>錄影和審查還是會另外開一個畫面視窗，操作方式見後面的章節。</p>
+<p><code>D:\AI_train</code> 裡另外留了 4 個個別的啟動檔（<code>1_畫ROI.bat</code>～<code>4_建立資料集.bat</code>），主控台打不開時可以用它們代替。</p>
+<h2>環境安裝</h2>
+<p>只需要裝一次。除了訓練以外，其他步驟都在本機電腦上執行，不需要 NVIDIA 顯示卡。</p>
+<ol>
+<li><strong>Python 套件</strong>：在 PowerShell 執行 <code>pip install -r D:\AI_train\requirements.txt</code>。<ul>
+<li>OpenCV 一定要是「有視窗」的版本。如果同時裝了 <code>opencv-python-headless</code>，請用 <code>pip uninstall opencv-python-headless</code> 移除，否則即時畫面和 ROI 工具的視窗打不開。安裝 roboflow 套件時會順便把它裝進來。</li>
+</ul>
+</li>
+<li><strong>標註修改工具</strong>：不用另外安裝。<code>3_審查標註.bat</code> 是內建的工具。</li>
+<li><strong>Google Drive 電腦版</strong>：安裝並登入後，電腦會多出一個 <code>G:</code> 槽。把 <code>pipeline\config.yaml</code> 裡的 <code>drive_dir</code> 改成 <code>G:/我的雲端硬碟/AI_train</code>，之後建好的資料集會自動複製過去，Colab 就讀得到。</li>
+<li><strong>Colab notebook</strong>：把 <code>D:\AI_train\yolo26n_seg_train_colab.ipynb</code> 上傳到 Google Drive，用 Colab 開啟，並在「執行階段 → 變更執行階段類型」選 GPU。</li>
+</ol>
+<p>測試通知能不能用：執行 <code>python D:\AI_train\pipeline\notify.py</code>，右下角應該會跳出一則測試通知。</p>
+<h2>資料夾結構</h2>
+<p>所有東西都在 <code>D:\AI_train</code>。程式在 <code>pipeline\</code>，設定集中在 <code>pipeline\config.yaml</code>。</p>
+<table>
+<thead>
+<tr>
+<th>路徑</th>
+<th>用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>docs\</code></td>
+<td>這份教學文件</td>
+</tr>
+<tr>
+<td><code>coco-segmentation.zip</code></td>
+<td>原始人工標註（Roboflow 匯出），其中的 valid 是固定驗證集</td>
+</tr>
+<tr>
+<td><code>models\current_best.pt</code></td>
+<td>目前使用中的模型，所有程式都讀這個檔</td>
+</tr>
+<tr>
+<td><code>models\history\</code></td>
+<td>換版時舊模型的自動備份（v001_日期.pt…）</td>
+</tr>
+<tr>
+<td><code>config\roi.json</code></td>
+<td>輸送帶範圍（ROI），格式和 <code>D:\AI\plate_detect\detector_config\*.json</code> 相同，目前是從 <code>windows_aoi.json</code> 複製來的</td>
+</tr>
+<tr>
+<td><code>盤子標註工具.bat</code></td>
+<td>開啟主控台（桌面上也有捷徑）</td>
+</tr>
+<tr>
+<td><code>1_畫ROI.bat</code> ～ <code>4_建立資料集.bat</code></td>
+<td>個別步驟的啟動檔（備用）</td>
+</tr>
+<tr>
+<td><code>work\sessions\&lt;日期_時間&gt;\</code></td>
+<td>每次錄影的結果：<code>confident\</code>、<code>review\</code>、<code>empty\</code>、<code>detections.jsonl</code></td>
+</tr>
+<tr>
+<td><code>work\review_report.html</code></td>
+<td>審查報告，列出所有待檢查的畫面</td>
+</tr>
+<tr>
+<td><code>data\releases\dataset_vNNN.zip</code></td>
+<td>建好的訓練資料集，上傳 Colab 用</td>
+</tr>
+<tr>
+<td><code>yolo26n_seg_train_colab.ipynb</code></td>
+<td>Colab 訓練 notebook</td>
+</tr>
+<tr>
+<td><code>pipeline\make_roi.py</code></td>
+<td>畫輸送帶 ROI</td>
+</tr>
+<tr>
+<td><code>pipeline\live_capture.py</code></td>
+<td>接鏡頭邊錄邊標</td>
+</tr>
+<tr>
+<td><code>pipeline\review_report.py</code></td>
+<td>產生審查報告</td>
+</tr>
+<tr>
+<td><code>pipeline\label_server.py</code>、<code>pipeline\web\annotator.html</code></td>
+<td>網頁版標註工具</td>
+</tr>
+<tr>
+<td><code>pipeline\review_tool.py</code></td>
+<td>舊版審查工具（OpenCV）</td>
+</tr>
+<tr>
+<td><code>pipeline\app.py</code></td>
+<td>主控台視窗</td>
+</tr>
+<tr>
+<td><code>pipeline\record.py</code></td>
+<td>只錄影（不跑模型）</td>
+</tr>
+<tr>
+<td><code>pipeline\refine.py</code></td>
+<td>盤子精修（用顏色把方框修成盤面）</td>
+</tr>
+<tr>
+<td><code>pipeline\build_dataset.py</code></td>
+<td>建資料集</td>
+</tr>
+<tr>
+<td><code>pipeline\evaluate.py</code></td>
+<td>量遮罩精準度</td>
+</tr>
+<tr>
+<td><code>pipeline\promote.py</code></td>
+<td>比較新舊模型，比較好才換版</td>
+</tr>
+<tr>
+<td><code>pipeline\notify.py</code></td>
+<td>Windows 通知</td>
+</tr>
+</tbody>
+</table>
+<h2>第一次使用：重建資料集並重新訓練</h2>
+<p>第一次一定要用正確轉換的資料重新訓練一次。舊模型的遮罩之所以像方框，是因為原始標註裡約 55% 是 RLE 格式，舊 notebook 遇到 RLE 會直接用外框矩形代替，模型學到的就是方框。</p>
+<ol>
+<li>建資料集：<code>python D:\AI_train\pipeline\build_dataset.py --no-sessions</code>。這會產生 <code>data\releases\dataset_v001.zip</code>，畫面上會顯示轉換檢查結果，以及空盤／有菜的比例。（<code>dataset_v001.zip</code> 已經建好，這一步可以略過。）</li>
+<li>把 zip 放到 Google Drive 的 <code>hc_訓練/dataset/</code>。如果在 <code>config.yaml</code> 把 <code>drive_dir</code> 設成 <code>G:/我的雲端硬碟/hc_訓練</code>，上一步就會自動複製到 <code>hc_訓練/releases/</code>（這時 <code>DATA_SOURCE</code> 改指向那裡）。</li>
+<li>在 Colab 開啟 notebook，只需要改第 2 格：<ul>
+<li><code>DATA_SOURCE</code>：資料 zip 的路徑。目前設成 <code>/content/drive/MyDrive/hc_訓練/dataset/coco-segmentation.zip</code>（Roboflow 原始匯出，notebook 已能正確轉換 RLE）；之後換成本機建好的 <code>dataset_vNNN.zip</code> 也可以，兩者轉出來的結果相同</li>
+<li><code>MODEL</code>：保持 <code>yolo26n-seg.pt</code>，從頭訓練。不要用舊的 best.pt 接著訓練，它已經學會畫方框了。</li>
+<li><code>MASK_RATIO</code>：保持 2，遮罩邊緣會學得比較細。這一行不能刪，訓練那一格會用到。</li>
+<li><code>SAVE_DIR</code>：目前是 <code>/content/drive/MyDrive/hc_訓練/weights</code>，<code>EPOCHS</code> 是 300</li>
+</ul>
+</li>
+<li>選「執行階段 → 全部執行」。第 5 格會畫出幾張標註讓你確認，盤子應該是貼著盤緣的橢圓，而不是方框。</li>
+<li>訓練完成後，<code>best.pt</code> 在 Drive 的 <code>hc_訓練/weights/yolo26n_seg/weights/</code>，把它下載回電腦，然後照下一節「評估與換版」的步驟換上。</li>
+</ol>
+<h2>評估與換版</h2>
+<p>新模型要在固定驗證集上比舊模型好，才會被換上。一個指令就能完成比較和換版：</p>
+<pre><code>python D:\AI_train\pipeline\promote.py 下載的best.pt路徑
+</code></pre>
+<ul>
+<li>程式會在固定驗證集（449 張、1,775 個盤子）上分別跑新舊模型。用 CPU 跑，大約要幾分鐘。</li>
+<li><strong>換版條件</strong>：新模型的 <code>mask_iou</code> 不低於舊模型，而且 <code>boundary_iou</code> 最多只比舊模型低 0.002。</li>
+<li>符合條件時，舊模型會移到 <code>models\history\</code>，新模型複製成 <code>models\current_best.pt</code>。不符合就不換。</li>
+<li>確定要換的話，可以加 <code>--force</code> 跳過比較，直接換上。</li>
+<li>如果只想看數字、不換版：<code>python D:\AI_train\pipeline\evaluate.py 模型A.pt 模型B.pt</code>，兩個模型會並排列出。</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th>指標</th>
+<th>意思</th>
+<th>2026-12-17 舊模型</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>mask_iou</td>
+<td>預測遮罩和標註的重疊度，越接近 1 越好</td>
+<td>0.715</td>
+</tr>
+<tr>
+<td>mask_iou_p10</td>
+<td>最差 10% 盤子的重疊度，看最差的情況</td>
+<td>0.515</td>
+</tr>
+<tr>
+<td>boundary_iou</td>
+<td>只比對邊緣附近那一圈，專門看邊緣精準度</td>
+<td>0.627</td>
+</tr>
+<tr>
+<td>fill</td>
+<td>遮罩面積佔外框面積的比例；橢圓約 0.785，方框是 1.0</td>
+<td>0.873</td>
+</tr>
+<tr>
+<td>missed</td>
+<td>沒偵測到的盤子比例</td>
+<td>7.6%</td>
+</tr>
+<tr>
+<td>false_pos</td>
+<td>誤判成盤子的數量</td>
+<td>184</td>
+</tr>
+</tbody>
+</table>
+<p>用正確資料重新訓練之後，<code>fill</code> 應該要降到 0.75 左右，<code>mask_iou</code> 和 <code>boundary_iou</code> 也應該明顯上升。</p>
+<h2>錄影與標註</h2>
+<p>錄影時，模型會即時追蹤每個盤子，自動把畫面分成三類存檔。有問題的畫面會附上原因，送去給你檢查。</p>
+<h3>畫面前處理：ROI 和亮度／對比</h3>
+<p>錄影時，每一格畫面在進模型之前都會先經過兩個處理，做法和 <code>D:\AI\plate_detect</code> 正式上線時<strong>完全一樣</strong>。這樣模型在這裡看到的畫面、存下來拿去訓練的畫面、上線時看到的畫面，三者都會一致。</p>
+<ol>
+<li><strong>ROI</strong>：輸送帶以外塗黑，再裁切到輸送帶範圍的外框。範圍存在 <code>config\roi.json</code>，目前已經從 plate_detect 的 <code>windows_aoi.json</code>（1 號鏡頭用的那份）複製過來，<strong>不用重畫</strong>。</li>
+<li><strong>亮度／對比（clean_contrast）</strong>：先把亮度調 −45，再把對比調 +45。ROI 外面維持全黑。這兩個數字就是 plate_detect 裡的 <code>CLEAN_CONTRAST_BRIGHTNESS</code> 和 <code>CLEAN_CONTRAST_CONTRAST</code>，設定在 <code>config.yaml</code> 的 <code>preprocess</code>。</li>
+</ol>
+<p>想先看看處理後的樣子：<code>python D:\AI_train\pipeline\make_roi.py --show</code>，會從鏡頭抓一張畫面，顯示模型實際看到的畫面。</p>
+<p>鏡頭移動過，就要重畫 ROI：</p>
+<ol>
+<li>雙擊 <code>1_畫ROI.bat</code>。程式會從鏡頭抓一張畫面，並先載入現有的 ROI，方便你微調。也可以改用一張圖來畫：<code>python D:\AI_train\pipeline\make_roi.py --image 某張圖.jpg</code>。</li>
+<li>用滑鼠左鍵沿著輸送帶外緣點一圈。右鍵刪掉最後一點，按 C 全部清除。</li>
+<li>按 Enter 存檔，會跳出「處理後」的預覽畫面。</li>
+<li>存好的 <code>config\roi.json</code> 和 plate_detect 的格式相同，可以直接複製過去給 plate_detect 用，反過來也一樣。</li>
+</ol>
+<blockquote>
+<p>以前的 Roboflow 標註資料大多沒有做亮度／對比處理。從現在開始錄的資料都會是處理後的畫面，和上線時一致。新舊資料混在一起訓練沒關係。</p>
+</blockquote>
+<h3>盤子精修：讓標註變成貼合盤面的多邊形</h3>
+<p>目前的模型是用舊 notebook 訓練的，舊 notebook 會把 RLE 標註換成方框，所以模型給的遮罩幾乎都是方框。在重新訓練之前，錄影時會自動做「盤子精修」：</p>
+<ol>
+<li>遮罩像方框時（遮罩面積／外框面積 &gt; 0.88），在外框裡的內接橢圓外圈取樣，估計盤子的顏色。</li>
+<li>框內和盤子顏色接近的像素就是盤面。菜、輸送帶、反光的顏色不同，會自然被排除，菜蓋到盤緣的地方也會被挖掉。</li>
+<li>清掉雜點、補回小洞（大洞是菜，保留），再從盤面算出水平外框。</li>
+<li>結果不合理（太小、還是方框）就維持原樣，並以「顏色精修失敗」送審。</li>
+</ol>
+<p><strong>漏偵測自動補盤子</strong>：上一格有盤子、這一格模型卻沒偵測到時，會在原位置用同樣的方法找盤面。只有通過嚴格檢查才會直接補上一個多邊形盤子（紅色，標「自動補上，請確認」）：外輪廓要接近橢圓、顏色要和輸送帶明顯不同。沒通過就留一個紅色 <code>?</code> 框給你處理。實測真盤子約 90% 能通過，輸送帶誤判是 0。</p>
+<p>精修過的盤子，描述裡會有「色彩精修」字樣。用修好的 notebook 重新訓練之後，模型本身就會畫出橢圓，精修會自動跳過（<code>refine: auto</code> 只處理像方框的遮罩）。</p>
+<p>已經錄好的資料也可以補做精修：<code>python D:\AI_train\pipeline\refine.py 錄影資料夾名稱</code>。原本的 json 會先備份成 <code>.json.bak</code>。</p>
+<h3>建議做法：先錄影，再切圖標註</h3>
+<p>邊錄邊跑模型時，CPU 一秒只能處理幾張，畫面容易又糊又跳。建議改成兩步：</p>
+<p><strong>第 1 步：錄影</strong>（主控台第 2 列「開始錄影」）</p>
+<ul>
+<li>只錄影、不跑模型，鏡頭可以維持滿速。會錄<strong>完整的鏡頭畫面</strong>，所以之後就算重畫 ROI 也能重新切圖。</li>
+<li>開啟後先點一下錄影畫面，按 <strong>R</strong> 開始錄，再按一次 R 停止。可以錄好幾段，按 <strong>Q</strong> 結束。</li>
+<li>畫面上方顯示 FPS、曝光和<strong>清晰度</strong>（數字越大越清楚），黃線是 ROI 範圍。</li>
+<li><strong>盤子有拖影時按 <code>[</code></strong>，把曝光時間調短：畫面會暗一點，但不會糊，之後的亮度／對比處理會再調回來。<code>]</code> 調長，<code>A</code> 回到自動曝光。<ul>
+<li>糊的主因通常是光線不夠時，自動曝光把每格的曝光時間拉得太長。實測內建鏡頭在自動曝光下只有 7.5 fps，曝光改成 -7 後回到 30 fps。</li>
+<li>調好的曝光值結束時會自動存進設定，下次沿用。</li>
+</ul>
+</li>
+<li>影片存在 <code>D:\AI_train\videos\raw\</code>，檔名是開始錄影的時間，旁邊有一個同名 <code>.json</code> 記錄長度、fps 和曝光。</li>
+</ul>
+<p><strong>第 2 步：切圖標註</strong>（第 3 列）</p>
+<ul>
+<li>錄影結束時，主控台會問你要不要直接切圖，按「是」就會自動處理剛錄好的每一段影片。</li>
+<li>也可以按「選擇影片」（可以多選），或「處理最新的影片」。</li>
+<li>每 0.33 秒<strong>挑那段時間裡最清楚的一格</strong>（不是固定抓一格），再經過 ROI、亮度／對比、模型、盤子精修，最後分成 confident／review／empty 存檔。</li>
+<li>切圖模式下 review 和 confident 每張都會存，只跳過和上一張幾乎一樣的畫面（例如輸送帶停住時）。沒有盤子的畫面仍然每 15 秒最多存一張。</li>
+<li>結果存在 <code>work\sessions\影片檔名\</code>，每張的 json 裡都記錄了它來自影片的第幾格、第幾秒。</li>
+<li>間隔可以在「設定」改。指令版：<code>python D:\AI_train\pipeline\live_capture.py --source 影片.mp4 --every 0.33</code></li>
+</ul>
+<h3>邊錄邊標（舊方式）</h3>
+<p>主控台第 2 列的「邊錄邊標（舊方式）」，或執行：</p>
+<pre><code>python D:\AI_train\pipeline\live_capture.py
+</code></pre>
+<ul>
+<li>預設使用 1 號鏡頭（USB 鏡頭）。臨時想換鏡頭就加 <code>--source 0</code>。也可以用錄好的影片跑同樣的流程：<code>--source 影片.mp4</code>。</li>
+<li>視窗上的顏色：綠＝盤面多邊形，黃＝盤子中間的菜，藍＝水平外框（左上角是追蹤編號），紅＝需要檢查的盤子，紅色 <code>?</code> 框＝上一格這裡有盤子、這一格卻不見了。</li>
+<li>畫面最上方顯示目前的分類，以及三類各存了幾張。畫面最下方有按鍵提示。</li>
+</ul>
+<p><strong>按鍵要在錄影畫面的視窗上按</strong>：先用滑鼠點一下錄影畫面，讓它成為目前的視窗，再按鍵盤。在黑色的命令視窗裡按沒有作用。大小寫都可以。</p>
+<table>
+<thead>
+<tr>
+<th>按鍵</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>S</td>
+<td>把目前的畫面送去檢查（看到模型標錯時按）</td>
+</tr>
+<tr>
+<td>R</td>
+<td>開始／停止錄原始影片（存到 <code>videos\raw\</code>），右上角出現紅點代表正在錄</td>
+</tr>
+<tr>
+<td>P</td>
+<td>暫停／繼續自動存檔（只看不存），畫面上會顯示 PAUSED</td>
+</tr>
+<tr>
+<td>Q</td>
+<td>結束：自動產生審查報告並通知你（直接按視窗右上角的 X 也可以）</td>
+</tr>
+</tbody>
+</table>
+<h3>存下來的東西</h3>
+<p>每次錄影會在 <code>work\sessions\&lt;日期_時間&gt;\</code> 底下存成：</p>
+<ul>
+<li><code>confident\</code>：每個盤子都是高信心。只有出現還沒存過的盤子時才存，預設會直接加入訓練。</li>
+<li><code>review\</code>：至少有一個盤子需要檢查。</li>
+<li><code>empty\</code>：沒有盤子的畫面，當作負樣本。</li>
+<li>每張圖都有一個同名 JSON（LabelMe 格式），存的就是標註。用 <code>3_審查標註.bat</code> 修改。</li>
+<li><code>detections.jsonl</code>：每一格一行，記錄每個盤子的追蹤編號、信心、是否疑似有菜，以及 <code>bbox_xyxy</code>。外框已經換算回<strong>原始鏡頭座標</strong>，可以直接給其他系統使用。</li>
+</ul>
+<h3>什麼情況會送去檢查</h3>
+<table>
+<thead>
+<tr>
+<th>原因</th>
+<th>判斷方式</th>
+<th>優先度</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>手動送審</td>
+<td>你按了 S</td>
+<td>3</td>
+</tr>
+<tr>
+<td>可能漏偵測</td>
+<td>上一格這裡有盤子、而且不在畫面邊緣，這一格卻不見了</td>
+<td>3</td>
+</tr>
+<tr>
+<td>突然出現</td>
+<td>盤子沒有從畫面邊緣進來，就在畫面中間冒出來</td>
+<td>2</td>
+</tr>
+<tr>
+<td>面積突變</td>
+<td>同一個盤子的面積和上一格差超過 25%</td>
+<td>2</td>
+</tr>
+<tr>
+<td>外框長寬比突變</td>
+<td>同一個盤子外框的長寬比和上一格差超過 25%</td>
+<td>2</td>
+</tr>
+<tr>
+<td>遮罩與預測框不一致</td>
+<td>模型預測的框和遮罩算出的外框 IoU 低於 0.85</td>
+<td>2</td>
+</tr>
+<tr>
+<td>遮罩斷成多塊</td>
+<td>一個盤子的遮罩分成兩塊以上</td>
+<td>2</td>
+</tr>
+<tr>
+<td>信心偏低</td>
+<td>信心介於 0.30 和 0.70 之間</td>
+<td>1</td>
+</tr>
+</tbody>
+</table>
+<h2>通知與審查</h2>
+<p>你只需要看通知告訴你的畫面，而且只修改、不用從頭畫。</p>
+<h3>什麼時候會通知</h3>
+<ul>
+<li><strong>錄影中</strong>：待檢查的畫面每累積 20 張，右下角跳一次通知，點一下會打開這次錄影的 <code>review\</code> 資料夾。張數由 <code>notify_every</code> 設定。</li>
+<li><strong>錄影結束（按 Q）</strong>：自動產生審查報告並通知你，報告也會直接打開。</li>
+<li>隨時想看報告：<code>python D:\AI_train\pipeline\review_report.py</code></li>
+</ul>
+<h3>審查報告</h3>
+<p>報告是 <code>work\review_report.html</code>，會列出<strong>所有錄影</strong>裡還沒檢查的畫面：</p>
+<ul>
+<li>依優先度排序：3 最緊急，1 最不緊急。</li>
+<li>每張都有縮圖，紅色標出要看的盤子，並列出原因，例如「#5：⚠ 面積突變（信心 0.62）」。</li>
+<li>報告只是讓你先看一眼全部的狀況。實際修改請用主控台的「開始審查」，它會照同樣的順序排好。</li>
+</ul>
+<h3>用標註工具修改</h3>
+<p>主控台第 4 列按「開始審查」（或雙擊 <code>3_審查標註.bat</code>），會在瀏覽器打開標註工具。它只在本機執行，不連網、不用安裝；關掉分頁約 30 秒後會自動結束。分頁不小心關掉的話，再按一次「開始審查」就會重新打開。</p>
+<p><strong>畫面配置</strong></p>
+<ul>
+<li><strong>左邊</strong>：圖片清單。上方可以切換「待審查／高信心／沒有盤子」，以及「待審／全部／已確認／丟棄」。紅點是優先度 3，橘點是 2。</li>
+<li><strong>中間</strong>：畫布。左上角是工具列，旁邊的「盤子／菜」決定接下來要畫的類別。</li>
+<li><strong>右邊</strong>：物件清單（依盤子分組，可以隱藏或刪除），選取後可以改類別、群組，或「簡化點數」。下方可以調透明度、顯示水平外框、筆刷大小。</li>
+<li><strong>上方</strong>：送審原因、丟棄、確認。</li>
+</ul>
+<p><strong>工具</strong></p>
+<table>
+<thead>
+<tr>
+<th>工具</th>
+<th>用法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>V</code> 選取</td>
+<td>點形狀選取；拖曳形狀＝整個移動；拖曳白色方點＝移動頂點；拖曳邊上的小圓點＝在那裡加點；右鍵點白點＝刪除；拖曳空白處＝平移</td>
+</tr>
+<tr>
+<td><code>P</code> 多邊形</td>
+<td>沿邊緣一點一點點；點回第一個點、雙擊或 Enter 完成；Backspace 或右鍵刪上一點；Esc 取消</td>
+</tr>
+<tr>
+<td><code>S</code> 智慧框選</td>
+<td>把盤子框起來，自動找出盤面（含盤緣、挖掉菜），類似 Roboflow 的 Smart Polygon。顏色判斷不出來時會先放一個橢圓讓你微調</td>
+</tr>
+<tr>
+<td><code>B</code> 筆刷</td>
+<td>先選一個盤子，左鍵塗＝加範圍，右鍵或 Shift＋左鍵塗＝擦掉；<code>[</code> <code>]</code> 調大小。沒選盤子時塗＝新增盤子</td>
+</tr>
+</tbody>
+</table>
+<p><strong>常用按鍵</strong></p>
+<table>
+<thead>
+<tr>
+<th>按鍵</th>
+<th>作用</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>空白鍵</td>
+<td>確認這張 → 存檔並跳下一張</td>
+</tr>
+<tr>
+<td><code>K</code></td>
+<td>丟棄這張</td>
+</tr>
+<tr>
+<td><code>A</code>／<code>←</code>、<code>D</code>／<code>→</code></td>
+<td>上一張／下一張</td>
+</tr>
+<tr>
+<td><code>1</code>／<code>2</code></td>
+<td>接下來畫「盤子」／「菜」</td>
+</tr>
+<tr>
+<td><code>Delete</code></td>
+<td>刪除選取的形狀</td>
+</tr>
+<tr>
+<td><code>C</code></td>
+<td>刪掉所有紅色 <code>?</code> 框</td>
+</tr>
+<tr>
+<td><code>Ctrl+Z</code>／<code>Ctrl+Y</code></td>
+<td>復原／重做</td>
+</tr>
+<tr>
+<td><code>Tab</code></td>
+<td>選下一個形狀</td>
+</tr>
+<tr>
+<td>滾輪、<code>F</code>、<code>H</code></td>
+<td>縮放（以游標為中心）、符合視窗、顯示／隱藏標註</td>
+</tr>
+<tr>
+<td>中鍵拖曳</td>
+<td>任何工具下都能平移</td>
+</tr>
+<tr>
+<td><code>?</code></td>
+<td>顯示所有快捷鍵</td>
+</tr>
+</tbody>
+</table>
+<p><strong>畫面上的兩種虛線框</strong></p>
+<ul>
+<li><strong>紅色虛線 <code>?</code> 框</strong>：模型可能漏掉的盤子，要處理掉才能確認（見下面第 4 步）。</li>
+<li><strong>白色虛線框</strong>：每個盤子的水平外框。它是從多邊形自動算出來的，不用畫也不能改；右下角可以關掉顯示。輸出給其他系統的 <code>bbox_xyxy</code> 就是它。</li>
+</ul>
+<p><strong>一般流程</strong></p>
+<ol>
+<li>看一下紅色的盤子和送審原因。邊緣貼合就直接按空白鍵。</li>
+<li>盤緣不對：點選盤子拖點；差很多就按 <code>Delete</code> 刪掉，用 <code>S</code> 重新框一次，或用筆刷修。</li>
+<li>菜蓋到盤緣：用筆刷右鍵把菜擦掉。菜在盤子中間：先選盤子，按 <code>2</code>、<code>P</code> 畫菜，會自動綁在同一組。</li>
+<li>紅色 <code>?</code> 框（可能漏掉的盤子）：打開圖片時會自動選起來，右邊會出現三個按鈕：<ul>
+<li><strong>轉成盤子</strong>（或按 <code>Enter</code>、雙擊紅框）：自動找出盤面多邊形，紅框消失。</li>
+<li><strong>自己畫</strong>：改用多邊形工具手畫。</li>
+<li><strong>這裡沒有盤子，刪掉</strong>。</li>
+<li>如果自動找到的形狀「不太像盤子」，畫面會提醒你，不對就按 <code>Ctrl+Z</code> 復原。</li>
+</ul>
+</li>
+<li>空白鍵確認，或 <code>K</code> 丟棄。</li>
+</ol>
+<p>所有修改都會自動存回同一個 json（停手 1.5 秒或換圖時存檔）。舊版的 OpenCV 工具還留著，在第 4 列的「舊版工具」。</p>
+<h3>標註規則</h3>
+<ul>
+<li><strong>plate ＝看得到的盤面</strong>：要包含盤緣，但挖掉菜蓋住的地方。菜超出盤緣時，盤子就是缺了一角的形狀，用一個多邊形畫就好。</li>
+<li><strong>菜完全在盤子中間</strong>：選取盤子後按 F 畫一個 food，會自動綁在同一組（同一個 <code>group_id</code>）。建資料集時，會自動從盤子裡挖掉這塊。</li>
+<li><strong>group_id 把一個盤子綁成同一組</strong>：同一個盤子如果被菜切成好幾塊，每塊的 plate 都填同一個 <code>group_id</code>，匯出時會合併成一個物件。</li>
+<li><strong>水平外框不用畫</strong>：外框一律由盤面多邊形自動算出來。</li>
+<li><strong>被畫面邊緣切到的盤子也要標</strong>，只標看得到的部分。</li>
+<li>每個盤子會自動標記 <code>has_food</code>（疑似有菜），用來統計空盤和有菜的比例，不需要手動改。</li>
+</ul>
+<h2>加入新資料再訓練</h2>
+<p>累積了一批新資料（例如幾百張）之後，照下面的步驟跑一輪。每跑一輪，模型就會更準，下次需要你檢查的畫面也會變少。</p>
+<ol>
+<li><strong>錄影＋切圖</strong>：主控台按「開始錄影」，錄完按 Q，主控台問要不要切圖時按「是」。</li>
+<li><strong>檢查</strong>：主控台按「開始審查」，每張按空白鍵確認或按 K 丟棄，直到「待審」歸零。</li>
+<li><strong>建資料集</strong>：雙擊 <code>4_建立資料集.bat</code>（或執行 <code>python D:\AI_train\pipeline\build_dataset.py</code>）<ul>
+<li>輸出下一個版本的 <code>dataset_vNNN.zip</code>。有設定 <code>drive_dir</code> 的話，會自動複製到 Google Drive。</li>
+<li>會收進來的：原始人工標註、高信心自動標註、空畫面，以及你按空白鍵確認過的畫面。</li>
+<li>不會收進來的：還沒確認的、按 K 丟棄的、還留著 <code>?</code> 框的。畫面上會告訴你各跳過了幾張。</li>
+<li>新資料一律放進 train，<strong>固定驗證集永遠不變</strong>，所以每一版的分數可以直接互相比較。</li>
+<li>如果空盤和有菜的比例太不平均（其中一種低於 20%），會提醒你多錄比較少的那種情況。</li>
+</ul>
+</li>
+<li><strong>訓練</strong>：在 Colab 把 <code>DATA_SOURCE</code> 改成新的 zip，全部執行。<code>MODEL</code> 可以改成目前的 best.pt 接著訓練；建議每隔幾輪用 <code>yolo26n-seg.pt</code> 從頭訓練一次。</li>
+<li><strong>換版</strong>：下載新的 best.pt，執行 <code>python D:\AI_train\pipeline\promote.py 新的best.pt</code>。</li>
+</ol>
+<h2>設定檔與菜品開關</h2>
+<p>所有設定都在 <code>pipeline\config.yaml</code>，用記事本打開修改即可。下面列出最常調整的幾項。</p>
+<table>
+<thead>
+<tr>
+<th>設定</th>
+<th>預設</th>
+<th>什麼時候改</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sample_every</code></td>
+<td>0.33</td>
+<td>切圖間隔（秒）</td>
+</tr>
+<tr>
+<td><code>camera_exposure</code></td>
+<td>auto</td>
+<td>盤子有拖影就改成 -6、-7（越小越不糊但越暗），錄影時按 [ ] 調整也會自動存</td>
+</tr>
+<tr>
+<td><code>camera</code></td>
+<td>1</td>
+<td>換鏡頭時（0＝第一支，1＝第二支／USB 鏡頭）</td>
+</tr>
+<tr>
+<td><code>conf_high</code></td>
+<td>0.70</td>
+<td>待檢查太多就調低；想檢查更嚴格就調高</td>
+</tr>
+<tr>
+<td><code>area_jump</code> / <code>aspect_jump</code></td>
+<td>0.25</td>
+<td>誤報太多就調高（例如 0.35）</td>
+</tr>
+<tr>
+<td><code>box_mask_iou</code></td>
+<td>0.85</td>
+<td>誤報太多就調低</td>
+</tr>
+<tr>
+<td><code>min_interval</code></td>
+<td>0.5／1／15 秒</td>
+<td>存太多就調高（依序是送審、高信心、空畫面）</td>
+</tr>
+<tr>
+<td><code>notify_every</code></td>
+<td>20</td>
+<td>錄影中每累積幾張待審就通知一次；0＝只在結束時通知</td>
+</tr>
+<tr>
+<td><code>include_confident</code></td>
+<td>true</td>
+<td>不想讓高信心的自動標註直接進入訓練，就改 false</td>
+</tr>
+<tr>
+<td><code>drive_dir</code></td>
+<td>空白</td>
+<td>裝好 Google Drive 電腦版後填上</td>
+</tr>
+<tr>
+<td><code>roi_file</code> / <code>roi_crop</code></td>
+<td>config\roi.json / true</td>
+<td>不想套 ROI，就把 roi_file 改成空白。也可以直接指向 plate_detect 的 json</td>
+</tr>
+<tr>
+<td><code>preprocess</code></td>
+<td>clean_contrast，亮度 −45，對比 45</td>
+<td>plate_detect 的數字有改時，這裡要跟著改成一樣。<code>mode: none</code> 代表不調整</td>
+</tr>
+<tr>
+<td><code>refine</code></td>
+<td>auto</td>
+<td>盤子精修。auto＝遮罩像方框才修；always＝全部都修；off＝不修</td>
+</tr>
+<tr>
+<td><code>retina_masks</code></td>
+<td>true</td>
+<td>建議保持 true，遮罩邊緣比較準</td>
+</tr>
+</tbody>
+</table>
+<h3>菜品開關</h3>
+<p>目前只訓練 <code>plate</code>。要開始訓練菜品時，把 <code>classes.food.enabled</code> 改成 <code>true</code>，之後建資料集就會多輸出 <code>food</code>（編號 1）。先注意兩件事：</p>
+<ul>
+<li>目前只有「完全在盤子中間」的菜會自動產生 food 多邊形；蓋到盤緣的菜不會。開啟前，要先把菜品標註補齊。</li>
+<li>舊資料如果有菜卻沒標 food，模型會學到「菜＝背景」。所以開啟之後，舊資料也要補標菜品。</li>
+</ul>
+<p>類別編號已經固定（plate＝0、food＝1），標註規則也不變（盤子不包含菜、用 group_id 綁定），所以舊資料不需要重新編號或重畫。</p>
+<h2>疑難排解</h2>
+<table>
+<thead>
+<tr>
+<th>狀況</th>
+<th>處理方式</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>出現 <code>The function is not implemented. Rebuild the library with Windows...</code></td>
+<td>裝到的是沒有視窗的 OpenCV。執行 <code>pip uninstall opencv-python-headless</code>，再執行 <code>pip install --force-reinstall --no-deps opencv-python</code></td>
+</tr>
+<tr>
+<td>出現 <code>找不到模型權重</code></td>
+<td>確認 <code>models\current_best.pt</code> 存在，或修改 config 的 <code>model</code></td>
+</tr>
+<tr>
+<td>出現 <code>打不開來源</code></td>
+<td>鏡頭編號不對、USB 鏡頭沒插好，或鏡頭正被其他程式使用。可以試試 <code>--source 0</code></td>
+</tr>
+<tr>
+<td>標註都是方框</td>
+<td>舊模型的問題，請用修好的 notebook 重新訓練。在那之前，確認設定裡的「盤子精修」有打開</td>
+</tr>
+<tr>
+<td>畫面糊、盤子有拖影</td>
+<td>改用「先錄影再切圖」；錄影時按 <code>[</code> 把曝光調短，直到清晰度數字明顯變大</td>
+</tr>
+<tr>
+<td>錄影 FPS 很低</td>
+<td>自動曝光在暗的環境會降速。按 <code>[</code> 改成手動曝光，或把現場照明加亮</td>
+</tr>
+<tr>
+<td>待檢查的畫面太多</td>
+<td>先用正確的資料重新訓練。舊模型的遮罩是方框，幾乎每一格都會觸發「遮罩與預測框不一致」。之後再依「設定檔」那一節調整門檻</td>
+</tr>
+<tr>
+<td>即時畫面很慢（FPS 低）</td>
+<td>把 <code>imgsz</code> 從 640 改成 512；或把 <code>retina_masks</code> 改成 false，但遮罩邊緣會變粗</td>
+</tr>
+<tr>
+<td>通知沒有跳出來</td>
+<td>檢查 Windows「設定 → 系統 → 通知」是否允許 Windows PowerShell 發送通知。沒有通知的話，訊息仍然會顯示在終端機上</td>
+</tr>
+<tr>
+<td>檢查過的圖沒有進入資料集</td>
+<td>沒按空白鍵確認，或是還留著 <code>?</code> 框。再開一次標註工具，它會出現在「待審」</td>
+</tr>
+<tr>
+<td>標註工具的分頁關掉了</td>
+<td>再按一次主控台的「開始審查」</td>
+</tr>
+<tr>
+<td>錄影時按 S、R、P、Q 沒反應</td>
+<td>先用滑鼠點一下錄影畫面的視窗再按。在黑色的命令視窗裡按沒有用</td>
+</tr>
+<tr>
+<td>錄影畫面全黑，或是只有一小塊</td>
+<td>ROI 和鏡頭畫面對不上（鏡頭移動過，或換了鏡頭）。雙擊 <code>1_畫ROI.bat</code> 重畫</td>
+</tr>
+<tr>
+<td>處理後的畫面太暗或太亮</td>
+<td>照 plate_detect 的 <code>CLEAN_CONTRAST_BRIGHTNESS</code>／<code>CLEAN_CONTRAST_CONTRAST</code> 修改 <code>config.yaml</code> 的 <code>preprocess</code>，用 <code>make_roi.py --show</code> 確認</td>
+</tr>
+<tr>
+<td>主控台打不開</td>
+<td>改雙擊個別的 <code>1_</code>～<code>4_</code> 啟動檔，或在 PowerShell 執行 <code>python D:\AI_train\pipeline\app.py</code>，看錯誤訊息</td>
+</tr>
+<tr>
+<td>雙擊 .bat 出現「python 不是內部或外部命令」</td>
+<td>Python 沒有加入 PATH。用文字編輯器打開 .bat，把 <code>python</code> 改成完整路徑 <code>C:\Python314\python.exe</code></td>
+</tr>
+<tr>
+<td><code>build_dataset</code> 顯示「轉換後 IoU &lt; 0.97」</td>
+<td>多半是遠處只有幾百像素、又被菜切成兩塊的小盤子，可以忽略。詳細清單在 zip 裡的 <code>build_report.json</code></td>
+</tr>
+<tr>
+<td>想回到舊模型</td>
+<td>從 <code>models\history\</code> 把舊檔複製回來，改名成 <code>current_best.pt</code></td>
+</tr>
+<tr>
+<td>notebook 想還原</td>
+<td>原本的版本備份在 <code>yolo26n_seg_train_colab.backup_20261217.ipynb</code></td>
+</tr>
+</tbody>
+</table></body></html>

@@ -1,0 +1,7 @@
+# 本機 pipeline 需要的套件：pip install -r requirements.txt
+ultralytics>=8.4
+opencv-python          # 一定要是有視窗的版本；若同時裝了 opencv-python-headless 請移除它
+numpy
+pyyaml
+lap>=0.5.12            # ByteTrack 追蹤用
+pandas

@@ -1,0 +1,260 @@
+"""網頁版標註工具的本機伺服器（只聽 127.0.0.1，不連網）。
+
+用法：
+    python pipeline/label_server.py                 # 開瀏覽器標註「待審」畫面
+    python pipeline/label_server.py --no-browser    # 只開伺服器
+瀏覽器分頁關掉約 30 秒後，伺服器會自動結束。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import threading
+import time
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, unquote, urlparse
+
+import cv2
+import numpy as np
+
+from common import REASON_PRIORITY, REASON_TEXT, load_config, plate_geometry, read_json, write_json
+from refine import plate_like, refine_plate
+
+WEB = Path(__file__).resolve().parent / "web"
+AUTO_HOLE = "盤子中間的菜"
+
+
+class State:
+    cfg: dict = {}
+    root: Path = Path(".")
+    last_ping = time.time()
+    pinged = False
+
+
+def item_info(jp: Path) -> dict:
+    d = read_json(jp)
+    f = d.get("flags", {})
+    has_check = any(s.get("label") == "_check" for s in d.get("shapes", []))
+    reasons = d.get("meta", {}).get("reasons", [])
+    if f.get("discard"):
+        status = "discard"
+    elif f.get("reviewed") and not has_check:
+        status = "done"
+    else:
+        status = "todo"
+    rel = jp.relative_to(State.root).as_posix()
+    return {"id": rel, "session": jp.parent.parent.name, "bucket": jp.parent.name, "name": jp.stem,
+            "status": status, "reasons": [REASON_TEXT.get(r, r) for r in reasons],
+            "priority": max([REASON_PRIORITY.get(r, 1) for r in reasons] or [1]),
+            "plates": sum(1 for s in d.get("shapes", []) if s.get("label") == "plate")}
+
+
+def list_items(bucket: str):
+    out = []
+    for jp in State.root.glob(f"*/{bucket}/*.json"):
+        try:
+            out.append(item_info(jp))
+        except Exception:
+            continue
+    # 待審優先、再依優先度、錄影、檔名
+    out.sort(key=lambda i: (i["status"] != "todo", -i["priority"], i["session"], i["name"]))
+    return out
+
+
+def safe_path(rel: str) -> Path:
+    p = (State.root / unquote(rel)).resolve()
+    if State.root.resolve() not in p.parents:
+        raise ValueError("bad path")
+    return p
+
+
+def shapes_from_mask(m: np.ndarray, gid, has_manual_food=False, desc="人工修改"):
+    g = plate_geometry(m.astype(np.uint8), State.cfg.get("food_hull_ratio", 0.93))
+    if g is None:
+        return []
+    out = [{"label": "plate", "points": p.astype(float).tolist(), "group_id": gid, "shape_type": "polygon",
+            "flags": {"has_food": bool(g["has_food"] or has_manual_food)}, "description": desc}
+           for p in g["outers"]]
+    out += [{"label": "food", "points": h.astype(float).tolist(), "group_id": gid, "shape_type": "polygon",
+             "flags": {}, "description": AUTO_HOLE} for h in g["holes"]]
+    return out
+
+
+def group_mask(shapes, h, w):
+    m = np.zeros((h, w), np.uint8)
+    for s in shapes:
+        if s.get("label") == "plate" and len(s["points"]) >= 3:
+            cv2.fillPoly(m, [np.asarray(s["points"]).round().astype(np.int32)], 1)
+    for s in shapes:
+        if s.get("label") == "food" and len(s["points"]) >= 3:
+            cv2.fillPoly(m, [np.asarray(s["points"]).round().astype(np.int32)], 0)
+    return m
+
+
+def api_smart(req):
+    """智慧框選：在框內用顏色找出盤面（挖掉菜）。"""
+    jp = safe_path(req["id"])
+    img = cv2.imread(str(jp.with_suffix(".jpg")))
+    h, w = img.shape[:2]
+    x0, y0, x1, y1 = [int(round(v)) for v in req["box"]]
+    x0, x1 = sorted((max(0, x0), min(w, x1)))
+    y0, y1 = sorted((max(0, y0), min(h, y1)))
+    if x1 - x0 < 6 or y1 - y0 < 6:
+        return {"ok": False, "msg": "框太小"}
+    m = np.zeros((h, w), np.uint8)
+    m[y0:y1, x0:x1] = 1
+    others = group_mask(req.get("others", []), h, w) > 0
+    new, st = refine_plate(img, m, others)
+    if st == "ok" and not plate_like(img, new):
+        st = "doubt"                      # 找到的形狀不太像盤子（可能框到輸送帶），還是給你，但提醒
+    if st not in ("ok", "doubt"):
+        # 退而求其次：框的內接橢圓
+        new = np.zeros((h, w), np.uint8)
+        cv2.ellipse(new, ((x0 + x1) / 2, (y0 + y1) / 2), ((x1 - x0) / 2, (y1 - y0) / 2), 0, 0, 360, 1, -1)
+        new[others] = 0
+    return {"ok": True, "state": st, "shapes": shapes_from_mask(new, req.get("group_id"), desc="智慧框選")}
+
+
+def api_brush(req):
+    """筆刷：在這一組的遮罩上加/擦，回傳新的多邊形。"""
+    jp = safe_path(req["id"])
+    d = read_json(jp)
+    h, w = d["imageHeight"], d["imageWidth"]
+    shapes = req.get("shapes", [])
+    manual = [s for s in shapes if s.get("label") == "food" and not str(s.get("description", "")).startswith(AUTO_HOLE)]
+    m = group_mask(shapes, h, w)
+    for st in req.get("strokes", []):
+        pts = np.asarray(st["pts"], float).round().astype(np.int32)
+        r = max(1, int(round(st["r"])))
+        val = 1 if st.get("add", True) else 0
+        for k in range(len(pts)):
+            cv2.circle(m, tuple(pts[k]), r, val, -1)
+            if k:
+                cv2.line(m, tuple(pts[k - 1]), tuple(pts[k]), val, 2 * r)
+    others = group_mask(req.get("others", []), h, w) > 0
+    m[others] = 0
+    out = shapes_from_mask(m, req.get("group_id"), bool(manual))
+    if out:
+        mm = np.zeros((h, w), np.uint8)
+        for s in manual:
+            cv2.fillPoly(mm, [np.asarray(s["points"]).round().astype(np.int32)], 1)
+        keep = []
+        for s in out:   # 已經被手畫的菜蓋住的自動洞，不重複
+            if s["label"] == "food":
+                hm = np.zeros((h, w), np.uint8)
+                cv2.fillPoly(hm, [np.asarray(s["points"]).round().astype(np.int32)], 1)
+                if (hm & mm).sum() > 0.5 * max(1, hm.sum()):
+                    continue
+            keep.append(s)
+        out = keep + manual
+    return {"ok": True, "shapes": out}
+
+
+def api_save(req):
+    jp = safe_path(req["id"])
+    d = read_json(jp)
+    d["shapes"] = req["shapes"]
+    flags = d.setdefault("flags", {})
+    for k in ("reviewed", "discard"):
+        if k in req.get("flags", {}):
+            flags[k] = bool(req["flags"][k])
+    if flags.get("reviewed") and not flags.get("discard"):
+        for s in d["shapes"]:
+            desc = str(s.get("description", ""))
+            if desc.startswith("⚠"):
+                s["description"] = "已人工確認：" + desc.lstrip("⚠ ")
+    d["imageData"] = None
+    write_json(jp, d)
+    return {"ok": True, "item": item_info(jp)}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body: bytes, ctype="application/json; charset=utf-8"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
+
+    def do_GET(self):
+        u = urlparse(self.path)
+        q = {k: v[0] for k, v in parse_qs(u.query).items()}
+        State.last_ping = time.time()
+        State.pinged = True
+        try:
+            if u.path in ("/", "/index.html"):
+                return self._send(200, (WEB / "annotator.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/api/list":
+                return self._json({"items": list_items(q.get("bucket", "review"))})
+            if u.path == "/api/item":
+                jp = safe_path(q["id"])
+                return self._json({"data": read_json(jp), "item": item_info(jp)})
+            if u.path == "/img":
+                return self._send(200, safe_path(q["id"]).with_suffix(".jpg").read_bytes(), "image/jpeg")
+            if u.path == "/api/ping":
+                return self._json({"ok": True})
+            if u.path == "/api/info":
+                return self._json({"reasons": REASON_TEXT})
+        except Exception as e:  # noqa: BLE001
+            return self._json({"ok": False, "msg": str(e)}, 400)
+        self._json({"ok": False, "msg": "not found"}, 404)
+
+    def do_POST(self):
+        State.last_ping = time.time()
+        n = int(self.headers.get("Content-Length", 0))
+        try:
+            req = json.loads(self.rfile.read(n).decode("utf-8"))
+            fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush}.get(urlparse(self.path).path)
+            if fn is None:
+                return self._json({"ok": False, "msg": "not found"}, 404)
+            return self._json(fn(req))
+        except Exception as e:  # noqa: BLE001
+            return self._json({"ok": False, "msg": str(e)}, 400)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--config")
+    ap.add_argument("--port", type=int, default=0, help="0 = 自動找空的 port")
+    ap.add_argument("--bucket", default="review", choices=["review", "confident", "empty"])
+    ap.add_argument("--no-browser", action="store_true")
+    ap.add_argument("--idle", type=int, default=30, help="瀏覽器關掉幾秒後自動結束")
+    args = ap.parse_args()
+    State.cfg = load_config(args.config)
+    State.root = Path(State.cfg["sessions_dir"])
+    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    url = f"http://127.0.0.1:{srv.server_address[1]}/?bucket={args.bucket}"
+    print(f"標註工具：{url}")
+    print("（瀏覽器分頁關掉後約 30 秒會自動結束）")
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if not args.no_browser:
+        webbrowser.open(url)
+    try:
+        while True:
+            time.sleep(2)
+            if State.pinged and time.time() - State.last_ping > args.idle:
+                break
+            if not State.pinged and time.time() - State.last_ping > 300:   # 5 分鐘都沒打開
+                break
+    except KeyboardInterrupt:
+        pass
+    srv.shutdown()
+    try:
+        from review_report import build_report
+        _, pending = build_report(State.cfg)
+        print(f"標註工具已關閉，還有 {pending} 張待審")
+    except Exception as e:  # noqa: BLE001
+        print(f"標註工具已關閉（報告更新失敗：{e}）")
+
+
+if __name__ == "__main__":
+    main()
