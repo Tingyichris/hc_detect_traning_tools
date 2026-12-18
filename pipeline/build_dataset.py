@@ -14,12 +14,13 @@ YOLO 一個物件只能一條多邊形：洞 / 碎塊用零寬度細縫接起來
 用法：
     python pipeline/build_dataset.py                 # 用 config 的設定
     python pipeline/build_dataset.py --no-sessions   # 只轉原始 COCO
-輸出：data/releases/dataset_vNNN.zip（有設 drive_dir 會再複製一份到 Google Drive）
+輸出：data/releases/dataset_vNNN.zip（有設 drive_dir 會再複製一份到那個 Google Drive 資料夾）
 """
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import zipfile
 from collections import Counter, defaultdict
@@ -30,7 +31,7 @@ import cv2
 import numpy as np
 import yaml
 
-from common import enabled_classes, labelme_instances, load_config, read_json
+from common import class_roles, enabled_classes, labelme_instances, load_config, read_json
 from maskutil import coco_seg_to_mask, iou, mask_to_polygon, polygon_to_mask
 
 SPLIT_MAP = {"train": "train", "valid": "val", "val": "val", "test": "test"}
@@ -38,10 +39,12 @@ MIN_ROUNDTRIP_IOU = 0.97
 
 
 class Writer:
-    def __init__(self, zf: zipfile.ZipFile, classes: dict, hull_thr: float):
-        self.zf, self.classes, self.hull_thr = zf, classes, hull_thr
+    def __init__(self, zf: zipfile.ZipFile, classes: dict, hull_thr: float, roles: dict):
+        self.zf, self.classes, self.hull_thr, self.roles = zf, classes, hull_thr, roles
         self.stats, self.rt, self.warns = Counter(), [], []
         self.names = set()
+        self.per_session = Counter()      # (錄影名稱, 類型) → 收進來的張數
+        self.session_skip = Counter()     # (錄影名稱, 原因) → 沒收的張數
 
     def _line(self, cid, mask, ref):
         poly = mask_to_polygon(mask)
@@ -62,25 +65,29 @@ class Writer:
         return mask.sum() / max(1.0, cv2.contourArea(hull)) < self.hull_thr
 
     def add(self, split, name, img_bytes, instances, source):
-        """instances: [(plate_mask or None, [food_mask...])]"""
+        """instances: [(類別, 主遮罩 or None, [(菜類別, 菜遮罩)...])]"""
         if name in self.names:
             name = f"{source}_{name}"
         self.names.add(name)
         self.zf.writestr(f"images/{split}/{name}", img_bytes)
         lines = []
-        for k, (pm, foods) in enumerate(instances):
+        for k, (lab, pm, foods) in enumerate(instances):
             ref = f"{split}/{name}#{k}"
-            if pm is not None and "plate" in self.classes and pm.any():
-                ln = self._line(self.classes["plate"], pm, ref)
+            if pm is not None and lab in self.classes and pm.any():
+                ln = self._line(self.classes[lab], pm, ref)
                 if ln:
                     lines.append(ln)
-                    self.stats[f"{split}_plate_{'with_food' if (foods or self._has_food(pm)) else 'empty_plate'}"] += 1
-            if "food" in self.classes:
-                for fm in foods:
-                    ln = self._line(self.classes["food"], fm, ref + "f")
-                    if ln:
-                        lines.append(ln)
-                        self.stats[f"{split}_food"] += 1
+                    if self.roles.get(lab) == "plate":
+                        self.stats[f"{split}_plate_{'with_food' if (foods or self._has_food(pm)) else 'empty_plate'}"] += 1
+                    if lab != "plate":
+                        self.stats[f"{split}_{lab}"] += 1
+            for flab, fm in foods:
+                if flab not in self.classes:
+                    continue
+                ln = self._line(self.classes[flab], fm, ref + "f")
+                if ln:
+                    lines.append(ln)
+                    self.stats[f"{split}_{flab}"] += 1
         self.zf.writestr(f"labels/{split}/{Path(name).stem}.txt", "\n".join(lines) + ("\n" if lines else ""))
         self.stats[f"{split}_images"] += 1
         self.stats[f"{split}_images_from_{source}"] += 1
@@ -106,12 +113,45 @@ def add_coco(wr: Writer, coco_zip: str):
             for a in anns[im["id"]]:
                 if cat[a["category_id"]] != "plate":
                     continue
-                inst.append((coco_seg_to_mask(a["segmentation"], h, w), []))
+                inst.append(("plate", coco_seg_to_mask(a["segmentation"], h, w), []))
             wr.add(split, im["file_name"], src.read(f"{base}/{im['file_name']}"), inst, "coco")
 
 
+def _usable(sdir: Path) -> int:
+    n = 0
+    for jp in sdir.glob("*/*.json"):
+        try:
+            f = read_json(jp).get("flags", {})
+        except Exception:
+            continue
+        n += (not f.get("discard")) and (jp.parent.name != "review" or bool(f.get("reviewed")))
+    return n
+
+
+def pick_sessions(root: Path, wr: Writer) -> list[Path]:
+    """同一段影片切了兩次（例如 xxx 和 xxx_2）只收一批：收能用的圖比較多的那批，其他的跳過，避免資料重複。"""
+    dirs = [d for d in sorted(root.glob("*")) if d.is_dir()]
+    by_src: dict[str, list[Path]] = defaultdict(list)
+    for d in dirs:
+        try:
+            src = str(read_json(d / "session.json").get("source", ""))
+        except Exception:
+            src = ""
+        key = Path(src).resolve().as_posix().lower() if src.lower().endswith((".mp4", ".avi", ".mov", ".mkv")) else d.name
+        by_src[key].append(d)
+    keep = set()
+    for group in by_src.values():
+        best = max(group, key=_usable)
+        keep.add(best)
+        for d in group:
+            if d is not best:
+                wr.session_skip[(d.name, f"和 {best.name} 是同一段影片，整批不收")] += _usable(d)
+                wr.stats["skip_duplicate_video"] += 1
+    return [d for d in dirs if d in keep]
+
+
 def add_sessions(wr: Writer, cfg, manifest: list):
-    for sdir in sorted(Path(cfg["sessions_dir"]).glob("*")):
+    for sdir in pick_sessions(Path(cfg["sessions_dir"]), wr):
         buckets = ["review", "empty"] + (["confident"] if cfg.get("include_confident") else [])
         for b in buckets:
             for jp in sorted((sdir / b).glob("*.json")):
@@ -119,19 +159,68 @@ def add_sessions(wr: Writer, cfg, manifest: list):
                 flags = d.get("flags", {})
                 if flags.get("discard"):
                     wr.stats["skip_discard"] += 1
+                    wr.session_skip[(sdir.name, "丟棄")] += 1
                     continue
                 if b == "review" and not flags.get("reviewed"):
                     wr.stats["skip_pending_review"] += 1
+                    wr.session_skip[(sdir.name, "還沒審")] += 1
                     continue
                 if any(s["label"] == "_check" for s in d.get("shapes", [])):
                     wr.stats["skip_has_check_box"] += 1
+                    wr.session_skip[(sdir.name, "還有紅色?框")] += 1
                     continue
                 ip = jp.with_suffix(".jpg")
                 if not ip.exists():
                     continue
                 h, w = d["imageHeight"], d["imageWidth"]
-                wr.add("train", ip.name, ip.read_bytes(), labelme_instances(d, h, w), f"session_{b}")
+                wr.add("train", ip.name, ip.read_bytes(), labelme_instances(d, h, w, wr.roles), f"session_{b}")
                 manifest.append(str(jp))
+                wr.per_session[(sdir.name, b)] += 1
+
+
+BUCKET_NAME = {"review": "審查確認", "confident": "高信心", "empty": "空畫面"}
+
+
+def make_summary(name: str, c: Counter, wr: Writer, prev: tuple[str, dict] | None) -> str:
+    """給人看的摘要：這一版總共幾張、原本 COCO 幾張、新資料幾張（每段錄影各幾張）、比上一版多幾張。"""
+    g = lambda k: c.get(k, 0)
+    new = sum(wr.per_session.values())
+    coco_tr, coco_va, coco_te = g("train_images_from_coco"), g("val_images_from_coco"), g("test_images_from_coco")
+    L = [f"===== {name}（{datetime.now():%Y-%m-%d %H:%M}）=====",
+         f"訓練用總數：train {g('train_images')} 張 ／ val {g('val_images')} 張 ／ test {g('test_images')} 張"
+         f"（合計 {g('train_images') + g('val_images') + g('test_images')} 張）",
+         f"  ├ 原本 COCO：train {coco_tr} ／ val {coco_va} ／ test {coco_te}（共 {coco_tr + coco_va + coco_te} 張）",
+         f"  └ 新資料（全部放進 train）：{new} 張"
+         f"（審查確認 {g('train_images_from_session_review')}、高信心 {g('train_images_from_session_confident')}、"
+         f"空畫面 {g('train_images_from_session_empty')}）"]
+    sess = sorted({k[0] for k in wr.per_session} | {k[0] for k in wr.session_skip})
+    if sess:
+        L.append("每段錄影：")
+        for sn in sess:
+            got = sum(v for (a, _), v in wr.per_session.items() if a == sn)
+            parts = "、".join(f"{BUCKET_NAME[b]} {wr.per_session[(sn, b)]}" for b in ("review", "confident", "empty")
+                             if wr.per_session[(sn, b)])
+            skip = "、".join(f"{r} {v}" for (a, r), v in sorted(wr.session_skip.items()) if a == sn)
+            L.append(f"  {sn}：收 {got} 張（{parts or '無'}）" + (f"；沒收：{skip}" if skip else ""))
+    if prev:
+        pn, pc = prev
+        pnew = sum(v for k, v in pc.items() if k.startswith("train_images_from_session"))
+        L.append(f"和上一版 {pn} 比：train {g('train_images') - pc.get('train_images', 0):+d} 張"
+                 f"（新資料 {pnew} → {new}）")
+    tr_e, tr_f = g("train_plate_empty_plate"), g("train_plate_with_food")
+    L.append(f"train 裡的盤子：{tr_e + tr_f} 個（空盤 {tr_e}、有菜 {tr_f}）")
+    if g("skip_pending_review"):
+        L.append(f"⚠ 還有 {g('skip_pending_review')} 張待審沒確認，這次沒收進來")
+    return "\n".join(L)
+
+
+def drive_to_colab(p: Path) -> str | None:
+    """G:/我的雲端硬碟/xxx → /content/drive/MyDrive/xxx（Google Drive 電腦版的路徑換成 Colab 的路徑）"""
+    parts = p.as_posix().split("/")
+    for k, seg in enumerate(parts):
+        if seg in ("我的雲端硬碟", "My Drive"):
+            return "/content/drive/MyDrive/" + "/".join(parts[k + 1:])
+    return None
 
 
 def main():
@@ -145,12 +234,21 @@ def main():
 
     out_dir = Path(cfg["releases_dir"])
     out_dir.mkdir(parents=True, exist_ok=True)
-    version = len(list(out_dir.glob("dataset_v*.zip"))) + 1
+    olds = sorted((int(m.group(1)), q) for q in out_dir.glob("dataset_v*.zip")
+                  if (m := re.fullmatch(r"dataset_v(\d+)\.zip", q.name)))
+    version = (olds[-1][0] if olds else 0) + 1          # 用最大的版本號 +1（刪掉舊版也不會撞名）
     out_zip = out_dir / f"dataset_v{version:03d}.zip"
+    prev = None
+    for _, q in reversed(olds):
+        try:
+            prev = (q.stem, json.loads(zipfile.ZipFile(q).read("build_report.json"))["counts"])
+            break
+        except Exception:
+            continue
     manifest: list[str] = []
 
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        wr = Writer(zf, classes, cfg["food_hull_ratio"])
+        wr = Writer(zf, classes, cfg["food_hull_ratio"], class_roles(cfg))
         add_coco(wr, args.coco or cfg["base_coco"])
         if not args.no_sessions:
             add_sessions(wr, cfg, manifest)
@@ -165,25 +263,36 @@ def main():
                   "roundtrip_iou": {"mean": float(rt.mean()), "min": float(rt.min()),
                                     "below_threshold": len(wr.warns)},
                   "warnings": wr.warns[:200], "session_files": manifest}
+        summary = make_summary(out_zip.stem, wr.stats, wr, prev)
+        report["summary"] = summary
+        report["per_session"] = {f"{a}/{b}": v for (a, b), v in sorted(wr.per_session.items())}
         zf.writestr("build_report.json", json.dumps(report, ensure_ascii=False, indent=2))
+        zf.writestr("資料集說明.txt", summary + "\n")
 
     c = wr.stats
     tr_e, tr_f = c["train_plate_empty_plate"], c["train_plate_with_food"]
-    print(json.dumps(report["counts"], ensure_ascii=False, indent=1))
+    hist = out_dir / "資料集紀錄.txt"                     # 每一版的摘要都累積在這裡（最新的在最上面）
+    old = hist.read_text(encoding="utf-8") if hist.exists() else ""
+    hist.write_text(summary + "\n\n" + old, encoding="utf-8")
     print(f"\n多邊形轉換檢查：平均 IoU {report['roundtrip_iou']['mean']:.4f}，"
           f"低於 {MIN_ROUNDTRIP_IOU} 的有 {len(wr.warns)} 個（多為遠處極小盤子，詳見 zip 內 build_report.json）")
     tot = max(1, tr_e + tr_f)
-    print(f"訓練集盤子：空盤 {tr_e}（{tr_e / tot:.0%}）／有菜 {tr_f}（{tr_f / tot:.0%}）")
     if min(tr_e, tr_f) / tot < 0.2:
         print("⚠ 空盤和有菜的比例很不平均，建議多錄比較少的那種情況")
-    if c["skip_pending_review"]:
-        print(f"⚠ 還有 {c['skip_pending_review']} 張待審畫面沒勾 reviewed，這次沒有收進來")
+    print("\n" + summary)
     print(f"\n輸出：{out_zip}")
+    print(f"所有版本的紀錄：{hist}")
     if cfg.get("drive_dir"):
-        dd = Path(cfg["drive_dir"]) / "releases"
+        dd = Path(cfg["drive_dir"])
         dd.mkdir(parents=True, exist_ok=True)
+        print("複製到 Google Drive 中…")
         shutil.copy2(out_zip, dd / out_zip.name)
+        shutil.copy2(hist, dd / hist.name)
         print(f"已複製到 Google Drive：{dd / out_zip.name}")
+        colab = drive_to_colab(dd / out_zip.name)
+        if colab:
+            print(f"\nColab 路徑：{colab}\n（notebook 的 DATA_SOURCE 保持 'latest' 就會自動用這個最新版本）")
+        print("（Google Drive 上傳需要一點時間，右下角雲端圖示同步完成後再到 Colab 執行）")
 
 
 if __name__ == "__main__":

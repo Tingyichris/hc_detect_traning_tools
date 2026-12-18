@@ -46,6 +46,16 @@ select{font:inherit;padding:4px 6px;border:1px solid #ddd;border-radius:6px;back
 #lab{position:absolute;left:62px;top:12px;display:flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:4px;gap:2px;box-shadow:0 1px 4px #0001}
 #lab span{padding:4px 12px;border-radius:7px;cursor:pointer;color:var(--muted)}
 #lab span.on{background:var(--fg);color:#fff}
+#lab span i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
+#lab span.add{color:var(--muted);font-weight:600}
+#clsdlg{position:fixed;inset:0;background:#0004;display:none;align-items:center;justify-content:center;z-index:50}
+#clsdlg .box{background:#fff;border-radius:12px;padding:20px 22px;width:340px;box-shadow:0 8px 30px #0003}
+#clsdlg label{display:block;margin:10px 0 4px;color:var(--muted);font-size:12px}
+#clsdlg input[type=text]{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--line);border-radius:7px;font:inherit}
+#clsdlg .roles div{padding:6px 8px;border:1px solid var(--line);border-radius:7px;margin-bottom:5px;cursor:pointer}
+#clsdlg .roles div.on{border-color:var(--fg);background:#f6f6f6}
+#clsdlg .roles small{display:block;color:var(--muted)}
+#clsdlg .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 #hint{position:absolute;left:0;right:0;bottom:0;padding:6px 14px;font-size:12px;color:#666;background:#ffffffd9;border-top:1px solid var(--line);display:flex;gap:18px}
 #hint .r{margin-left:auto;color:var(--muted)}
 #toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:70%}
@@ -118,7 +128,19 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
       <button id="bFit" title="符合視窗（F）"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       <button id="bEye" title="顯示／隱藏標註（H）"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
     </div>
-    <div id="lab" title="新畫的形狀類別（1／2）"><span data-l="plate">盤子</span><span data-l="food">菜</span></div>
+    <div id="lab" title="接下來畫的形狀類別（數字鍵 1～9）"></div>
+    <div id="clsdlg"><div class="box">
+      <div style="font-weight:600;font-size:15px">新增類別</div>
+      <label>名稱（顯示用，例如：紅盤、鮭魚、碗）</label><input type="text" id="cName">
+      <label>英文代號（訓練出來的模型用這個名字；可留空＝和名稱一樣）</label><input type="text" id="cKey" placeholder="例如 red_plate">
+      <label>類型</label>
+      <div class="roles">
+        <div data-r="plate">盤子類<small>和「盤子」一樣：會挖掉同組的菜，自動算水平外框</small></div>
+        <div data-r="food">菜類<small>畫在盤子上，會從同組的盤子挖掉</small></div>
+        <div data-r="other" class="on">其他物件<small>獨立的東西（例如碗、杯子），不挖也不被挖</small></div>
+      </div>
+      <div class="btns"><button id="cCancel">取消</button><button class="primary" id="cOk">新增</button></div>
+    </div></div>
     <div id="busy"></div>
     <div id="toast"></div>
     <div id="hint"><span id="hTool"></span><span class="r" id="hPos"></span></div>
@@ -129,7 +151,8 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
         <tr><td><kbd>P</kbd> 多邊形</td><td>沿邊緣一點一點點；點回第一個點、雙擊或 <kbd>Enter</kbd> 完成；<kbd>Backspace</kbd>／右鍵刪上一點；<kbd>Esc</kbd> 取消</td></tr>
         <tr><td><kbd>S</kbd> 智慧框選</td><td>把盤子框起來，自動找出盤面（含盤緣、挖掉菜），像 Roboflow 的 Smart Polygon</td></tr>
         <tr><td><kbd>B</kbd> 筆刷</td><td>先選一個盤子：左鍵塗＝加範圍，右鍵或 <kbd>Shift</kbd>＋左鍵塗＝擦掉；<kbd>[</kbd> <kbd>]</kbd> 筆刷大小。沒選盤子時塗＝新增盤子</td></tr>
-        <tr><td><kbd>1</kbd> / <kbd>2</kbd></td><td>接下來畫的形狀是「盤子」／「菜」。要改已有形狀的類別，用右側的下拉選單</td></tr>
+        <tr><td><kbd>1</kbd>～<kbd>9</kbd></td><td>選接下來畫的類別（上方類別列，由左到右）。要改已有形狀的類別，用右側的下拉選單</td></tr>
+        <tr><td>＋ 新增類別</td><td>按類別列最右邊的「＋」，輸入名稱、選類型（盤子類／菜類／其他）。會存進設定檔，之後建資料集就會輸出這一類</td></tr>
         <tr><td>菜</td><td>選取盤子後畫「菜」，會自動綁在同一組，建資料集時從盤子挖掉</td></tr>
         <tr><td><kbd>空白鍵</kbd></td><td>確認這張 → 存檔並跳下一張</td></tr>
         <tr><td><kbd>K</kbd></td><td>丟棄這張（不拿去訓練）</td></tr>
@@ -164,6 +187,45 @@ const $ = s => document.querySelector(s);
 const qs = new URLSearchParams(location.search);
 const PALETTE = ["#1c7ed6", "#2f9e44", "#e8590c", "#ae3ec9", "#0ca678", "#d6336c", "#4263eb", "#f08c00", "#5c940d", "#c2255c"];
 const FOOD = "#fab005", WARN = "#e03131";
+const CLS_COLORS = ["#7048e8", "#1098ad", "#f76707", "#37b24d", "#d6336c", "#495057", "#74b816"];
+let CLS = [{key: "plate", name: "盤子", role: "plate"}, {key: "food", name: "菜", role: "food"}];
+const clsOf = l => CLS.find(c => c.key === l);
+const roleOf = l => l === "_check" ? "check" : (clsOf(l) || {}).role || "other";
+const nameOf = l => l === "_check" ? "? 框（點我處理）" : (clsOf(l) || {}).name || l;
+const isPlate = s => roleOf(s.label) === "plate", isFood = s => roleOf(s.label) === "food";
+function clsColor(l) {
+  const c = clsOf(l); if (c && c.color) return c.color;
+  if (l === "food") return FOOD;
+  const i = CLS.findIndex(c => c.key === l); return CLS_COLORS[(i < 0 ? 0 : i) % CLS_COLORS.length];
+}
+async function loadClasses() {
+  try { const r = await api("/api/info"); if (r.classes && r.classes.length) CLS = r.classes; } catch (e) {}
+  if (!clsOf(label)) label = (CLS.find(c => c.role === "plate") || CLS[0]).key;
+  renderLab();
+}
+function renderLab() {
+  $("#lab").innerHTML = CLS.map((c, i) => `<span data-l="${c.key}" title="${c.name}（${i + 1}）${c.enabled ? "" : "　建資料集時不輸出"}">` +
+    `<i style="background:${c.key === "plate" ? "#1c7ed6" : clsColor(c.key)}"></i>${c.name}</span>`).join("") +
+    `<span class="add" title="新增類別">＋</span>`;
+  document.querySelectorAll("#lab span").forEach(b => b.onclick = () => b.classList.contains("add") ? openClsDlg() : setLabel(b.dataset.l));
+  document.querySelectorAll("#lab span[data-l]").forEach(b => b.classList.toggle("on", b.dataset.l === label));
+}
+let newRole = "other";
+function openClsDlg() {
+  $("#cName").value = ""; $("#cKey").value = ""; $("#clsdlg").style.display = "flex"; setTimeout(() => $("#cName").focus(), 30);
+}
+document.querySelectorAll("#clsdlg .roles div").forEach(d => d.onclick = () => {
+  newRole = d.dataset.r; document.querySelectorAll("#clsdlg .roles div").forEach(x => x.classList.toggle("on", x === d));
+});
+$("#cCancel").onclick = () => $("#clsdlg").style.display = "none";
+$("#cOk").onclick = async () => {
+  const name = $("#cName").value.trim(), key = $("#cKey").value.trim() || name;
+  if (!name) { toast("請輸入名稱"); return; }
+  const r = await api("/api/class", {name, key, role: newRole});
+  if (!r.ok) { toast(r.msg, 4000); return; }
+  CLS = r.classes; $("#clsdlg").style.display = "none"; setLabel(r.cls.key);
+  toast(`已新增「${r.cls.name}」，之後畫的形狀就是這個類別`, 3000);
+};
 
 let bucket = qs.get("bucket") || "review";
 let filter = "todo";
@@ -189,8 +251,8 @@ function toast(msg, ms = 2200) { const t = $("#toast"); t.textContent = msg; t.s
 function busy(msg) { $("#busy").textContent = msg || ""; }
 const gidKey = (s, i) => s.group_id === null || s.group_id === undefined ? "solo" + i : "g" + s.group_id;
 function colorOf(s, i) {
-  if (s.label === "food") return FOOD;
   if (s.label === "_check") return WARN;
+  if (s.label !== "plate") return clsColor(s.label);
   const g = s.group_id === null || s.group_id === undefined ? i : s.group_id;
   return PALETTE[((g % PALETTE.length) + PALETTE.length) % PALETTE.length];
 }
@@ -337,16 +399,16 @@ function render() {
     for (const [, idxs] of groups) {
       octx.globalCompositeOperation = "source-over"; octx.clearRect(0, 0, cw, ch);
       let col = null;
-      idxs.forEach(i => { const s = shapes[i]; if (s.label === "plate" && s.points.length >= 3) { col = colorOf(s, i); octx.fillStyle = col; pathOf(octx, s.points); octx.fill(); } });
+      idxs.forEach(i => { const s = shapes[i]; if (!isFood(s) && s.points.length >= 3) { col = colorOf(s, i); octx.fillStyle = col; pathOf(octx, s.points); octx.fill(); } });
       octx.globalCompositeOperation = "destination-out";
-      idxs.forEach(i => { const s = shapes[i]; if (s.label === "food" && s.points.length >= 3) { pathOf(octx, s.points); octx.fill(); } });
+      idxs.forEach(i => { const s = shapes[i]; if (isFood(s) && s.points.length >= 3) { pathOf(octx, s.points); octx.fill(); } });
       if (col) { ctx.globalAlpha = opacity + (idxs.includes(sel) ? 0.15 : 0); ctx.drawImage(off, 0, 0, cw, ch); ctx.globalAlpha = 1; }
     }
     // 外框
     if (showBox) {
       for (const [, idxs] of groups) {
         let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9, any = false;
-        idxs.forEach(i => { const s = shapes[i]; if (s.label !== "plate") return; any = true; s.points.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); });
+        idxs.forEach(i => { const s = shapes[i]; if (isFood(s)) return; any = true; s.points.forEach(([x, y]) => { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }); });
         if (!any) continue;
         ctx.strokeStyle = "#ffffffcc"; ctx.lineWidth = 1; ctx.setLineDash([4, 3]);
         ctx.strokeRect(x0 * V.s + V.x, y0 * V.s + V.y, (x1 - x0) * V.s, (y1 - y0) * V.s); ctx.setLineDash([]);
@@ -364,9 +426,9 @@ function render() {
         ctx.fillStyle = WARN; ctx.font = "700 18px sans-serif"; ctx.fillText("?", Math.min(a[0], b[0]) * V.s + V.x + 5, Math.min(a[1], b[1]) * V.s + V.y + 20);
         return;
       }
-      ctx.strokeStyle = s.label === "plate" && flagged(s) && !on ? WARN : colorOf(s, i);
+      ctx.strokeStyle = isPlate(s) && flagged(s) && !on ? WARN : colorOf(s, i);
       ctx.lineWidth = on ? 2.5 : 1.6;
-      if (s.label === "food") ctx.setLineDash([5, 3]);
+      if (isFood(s)) ctx.setLineDash([5, 3]);
       pathOf(ctx, s.points); ctx.stroke(); ctx.setLineDash([]);
     });
   }
@@ -386,7 +448,7 @@ function render() {
   }
   // 正在畫的多邊形
   if (tool === "polygon" && drawPts.length) {
-    const col = label === "food" ? FOOD : "#111";
+    const col = roleOf(label) === "plate" && label === "plate" ? "#111" : clsColor(label);
     ctx.strokeStyle = col; ctx.lineWidth = 1.8;
     pathOf(ctx, drawPts.concat([[mouse.ix, mouse.iy]]), false); ctx.stroke();
     drawPts.forEach((q, i) => { const X = q[0] * V.s + V.x, Y = q[1] * V.s + V.y; ctx.fillStyle = i === 0 ? col : "#fff"; ctx.strokeStyle = col; ctx.beginPath(); ctx.arc(X, Y, i === 0 ? 5 : 3.5, 0, 7); ctx.fill(); ctx.stroke(); });
@@ -421,12 +483,13 @@ function renderPanels() {
   let h = "";
   for (const [k, idxs] of groups) {
     const s0 = shapes[idxs[0]];
-    const title = k === "check" ? "可能漏掉的盤子" : (s0.group_id === null || s0.group_id === undefined ? "未分組" : "盤子 #" + s0.group_id);
-    const col = k === "check" ? WARN : colorOf(shapes[idxs.find(i => shapes[i].label === "plate") ?? idxs[0]], idxs[0]);
+    const main = shapes[idxs.find(i => !isFood(shapes[i])) ?? idxs[0]];
+    const title = k === "check" ? "可能漏掉的盤子" : (s0.group_id === null || s0.group_id === undefined ? "未分組" : nameOf(main.label) + " #" + s0.group_id);
+    const col = k === "check" ? WARN : colorOf(main, idxs[0]);
     h += `<div class="grp"><div class="gh"><span class="sw" style="background:${col}"></span>${title}</div>`;
     idxs.forEach(i => {
       const s = shapes[i];
-      const nm = {plate: "盤子", food: "菜", _check: "? 框（點我處理）"}[s.label] || s.label;
+      const nm = nameOf(s.label);
       const extra = s.shape_type === "polygon" ? `<span style="color:#aaa">${s.points.length} 點</span>` : "";
       h += `<div class="ob ${i === sel ? "on" : ""}" data-i="${i}"><span class="t">${nm} ${extra}</span>${flagged(s) ? '<span class="w">⚠</span>' : ""}
              <i data-a="eye" title="顯示/隱藏">${s._hide ? "◌" : "●"}</i><i data-a="del" title="刪除">✕</i></div>`;
@@ -446,9 +509,8 @@ function renderPanels() {
     const s = shapes[sel];
     $("#props").innerHTML = `
       <div class="row"><label>類別</label><select id="pLabel" ${s.label === "_check" ? "disabled" : ""}>
-        <option value="plate" ${s.label === "plate" ? "selected" : ""}>盤子 plate</option>
-        <option value="food" ${s.label === "food" ? "selected" : ""}>菜 food</option>
-        ${s.label === "_check" ? '<option selected>? 框</option>' : ""}</select></div>
+        ${CLS.map(c => `<option value="${c.key}" ${s.label === c.key ? "selected" : ""}>${c.name}${c.name !== c.key ? " " + c.key : ""}</option>`).join("")}
+        ${clsOf(s.label) || s.label === "_check" ? "" : `<option selected>${s.label}（不在類別清單）</option>`}</select></div>
       <div class="row"><label>群組</label><input type="number" id="pGid" value="${s.group_id ?? ""}" ${s.label === "_check" ? "disabled" : ""}>
         <span style="color:#aaa;font-size:11px">同一個盤子填同一個數字</span></div>
       ${s.shape_type === "polygon" ? `<div class="row"><label>點數</label>${s.points.length}<button id="pSimp" style="margin-left:auto;padding:3px 10px">簡化點數</button></div>` : ""}
@@ -459,13 +521,13 @@ function renderPanels() {
   // 提示列
   const tips = {
     select: "點形狀選取，拖曳移動 · 拖白點改形狀 · 拖邊上小圓點加點 · 右鍵點白點刪除 · 拖空白處平移",
-    polygon: `畫${label === "food" ? "菜" : "盤子"}：沿邊緣點擊 · 點回起點／雙擊／Enter 完成 · Backspace 刪上一點 · Esc 取消`,
+    polygon: `畫${nameOf(label)}：沿邊緣點擊 · 點回起點／雙擊／Enter 完成 · Backspace 刪上一點 · Esc 取消`,
     smart: "智慧框選：把一個盤子框起來，自動找出盤面並挖掉菜",
     brush: (sel >= 0 ? "筆刷：左鍵加、右鍵或 Shift 擦" : "筆刷：沒選盤子時塗＝新增盤子；先點選盤子再塗可修改") + ` · [ ] 大小（${brushR}）`,
   };
   $("#hTool").textContent = tips[tool];
   document.querySelectorAll("#tools [data-t]").forEach(b => b.classList.toggle("on", b.dataset.t === tool));
-  document.querySelectorAll("#lab span").forEach(b => b.classList.toggle("on", b.dataset.l === label));
+  document.querySelectorAll("#lab span[data-l]").forEach(b => b.classList.toggle("on", b.dataset.l === label));
   cv.style.cursor = tool === "select" ? "default" : tool === "brush" ? "none" : "crosshair";
 }
 function renderAll() { renderList(); renderPanels(); render(); }
@@ -493,21 +555,22 @@ function pick(x, y) {
 }
 function groupOfPoint(x, y) {
   let g = null, ba = Infinity;
-  shapes.forEach(s => { if (s.label === "plate" && inside(s, x, y) && Number.isInteger(s.group_id)) { const a = area(s); if (a < ba) { ba = a; g = s.group_id; } } });
+  shapes.forEach(s => { if (isPlate(s) && inside(s, x, y) && Number.isInteger(s.group_id)) { const a = area(s); if (a < ba) { ba = a; g = s.group_id; } } });
   return g;
 }
 function finishPolygon() {
   if (drawPts.length < 3) { toast("至少要 3 個點"); return; }
   snapshot();
   let gid;
-  if (label === "food") {
+  const r = roleOf(label);
+  if (r === "food") {
     const s = sel >= 0 ? shapes[sel] : null;
-    gid = s && Number.isInteger(s.group_id) ? s.group_id : groupOfPoint(drawPts[0][0], drawPts[0][1]);
+    gid = s && Number.isInteger(s.group_id) && isPlate(s) ? s.group_id : groupOfPoint(drawPts[0][0], drawPts[0][1]);
     if (gid === null) gid = newGid();
-    shapes.forEach(t => { if (t.group_id === gid && t.label === "plate") (t.flags = t.flags || {}).has_food = true; });
+    shapes.forEach(t => { if (t.group_id === gid && isPlate(t)) (t.flags = t.flags || {}).has_food = true; });
   } else gid = newGid();
   shapes.push({label, points: drawPts.map(p => [+p[0].toFixed(1), +p[1].toFixed(1)]), group_id: gid, shape_type: "polygon",
-               flags: label === "plate" ? {has_food: false} : {}, description: label === "plate" ? "人工新增" : "人工畫的菜"});
+               flags: r === "plate" ? {has_food: false} : {}, description: r === "food" ? "人工畫的菜" : "人工新增"});
   sel = shapes.length - 1; drawPts = [];
   changed();
 }
@@ -515,7 +578,7 @@ function deleteSel() {
   if (sel < 0) return;
   snapshot();
   const s = shapes.splice(sel, 1)[0];
-  if (s.label === "plate" && Number.isInteger(s.group_id) && !shapes.some(t => t.group_id === s.group_id && t.label === "plate"))
+  if (isPlate(s) && Number.isInteger(s.group_id) && !shapes.some(t => t.group_id === s.group_id && isPlate(t)))
     shapes = shapes.filter(t => t.group_id !== s.group_id);     // 盤子沒了，同組的菜也刪
   sel = -1; changed();
 }
@@ -526,13 +589,14 @@ async function smartBox(a, b, removeShape) {
   if (!removeShape && ((box[2] - box[0]) * V.s < 8 || (box[3] - box[1]) * V.s < 8)) return;
   const gid = newGid();
   busy("智慧框選中…");
-  const r = await api("/api/smart", {id: view_items[cur].id, box, group_id: gid, others: others(null)});
+  const r = await api("/api/smart", {id: view_items[cur].id, box, group_id: gid, others: others(null),
+                                     label: roleOf(label) === "plate" ? label : "plate"});
   busy("");
   if (!r.ok || !r.shapes.length) { toast("找不到盤面：" + (r.msg || "請改用多邊形")); return; }
   snapshot();
   if (removeShape) shapes = shapes.filter(s => s !== removeShape);
   shapes.push(...r.shapes);
-  sel = shapes.findIndex(s => s.group_id === gid && s.label === "plate");
+  sel = shapes.findIndex(s => s.group_id === gid && isPlate(s));
   if (r.state === "doubt") toast("找到的形狀不太像盤子（可能框到輸送帶），請檢查；不對就 Ctrl+Z", 4000);
   else if (r.state !== "ok") toast("顏色判斷不出來，先放一個橢圓，請微調");
   else if (removeShape) toast("已轉成盤子，請確認形狀");
@@ -554,12 +618,12 @@ async function brushCommit(d) {
   if (gid === null) gid = newGid();
   busy("套用筆刷…");
   const r = await api("/api/brush", {id: view_items[cur].id, group_id: gid, shapes: groupShapes,
-    strokes: [{pts: d.pts, r: brushR, add: d.add}], others: others(gid)});
+    strokes: [{pts: d.pts, r: brushR, add: d.add}], others: others(gid), label: roleOf(label) === "plate" ? label : "plate"});
   busy("");
   if (!r.ok) { toast("筆刷失敗：" + r.msg); render(); return; }
   snapshot();
   shapes = shapes.filter(s => !(s.group_id === gid && s.label !== "_check")).concat(r.shapes);
-  sel = shapes.findIndex(s => s.group_id === gid && s.label === "plate");
+  sel = shapes.findIndex(s => s.group_id === gid && isPlate(s));
   changed();
 }
 
@@ -655,6 +719,7 @@ function undo() { if (!undoS.length) return toast("沒有可以復原的"); redo
 function redo() { if (!redoS.length) return; undoS.push(JSON.stringify(shapes)); shapes = JSON.parse(redoS.pop()); sel = -1; changed(); }
 window.addEventListener("keydown", e => {
   if ($("#help").style.display === "flex") { $("#help").style.display = "none"; e.preventDefault(); return; }
+  if ($("#clsdlg").style.display === "flex") { if (e.key === "Escape") $("#cCancel").click(); else if (e.key === "Enter") $("#cOk").click(); return; }
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
   const k = e.key.toLowerCase();
   if ((e.ctrlKey || e.metaKey) && k === "z") { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
@@ -673,8 +738,7 @@ window.addEventListener("keydown", e => {
   else if (k === "p") setTool("polygon");
   else if (k === "s") setTool("smart");
   else if (k === "b") setTool("brush");
-  else if (k === "1") setLabel("plate");
-  else if (k === "2") setLabel("food");
+  else if (/^[1-9]$/.test(k) && CLS[+k - 1]) setLabel(CLS[+k - 1].key);
   else if (k === "f") fit();
   else if (k === "h") { showAll = !showAll; render(); }
   else if (k === "[") { brushR = Math.max(2, Math.round(brushR / 1.25)); $("#br").value = brushR; $("#brv").textContent = brushR; renderPanels(); render(); }
@@ -689,7 +753,7 @@ function zoomBy(f) { const cx = cw / 2, cy = ch / 2; V.x = cx - (cx - V.x) * f; 
 
 // ---------------- 介面事件 ----------------
 document.querySelectorAll("#tools [data-t]").forEach(b => b.onclick = () => setTool(b.dataset.t));
-document.querySelectorAll("#lab span").forEach(b => b.onclick = () => setLabel(b.dataset.l));
+
 $("#bUndo").onclick = undo; $("#bRedo").onclick = redo; $("#bFit").onclick = fit;
 $("#bEye").onclick = () => { showAll = !showAll; render(); };
 $("#bOk").onclick = confirmIt; $("#bDiscard").onclick = discardIt; $("#bPrev").onclick = prev; $("#bNext").onclick = next;
@@ -726,10 +790,17 @@ $("#props").onclick = e => {
 };
 window.addEventListener("resize", () => { resize(); fit(); });
 window.addEventListener("beforeunload", e => { if (dirty) { save(); e.preventDefault(); } });
-setInterval(() => fetch("/api/ping").catch(() => {}), 5000);
+let pingFail = 0;
+setInterval(() => fetch("/api/ping").then(() => { pingFail = 0; }).catch(() => {
+  if (++pingFail === 2) {   // 主控台把標註工具關掉了（例如開始建立資料集）
+    document.body.insertAdjacentHTML("beforeend",
+      '<div style="position:fixed;inset:0;background:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;z-index:999;font-size:18px;color:#222">標註工具已關閉，標註都已存檔，可以關掉這個分頁了。</div>');
+  }
+}), 5000);
 
 if (bucket !== "review" || qs.get("item")) filter = "all";
 resize();
+loadClasses();
 loadList(qs.get("item"));
 </script>
 </body>

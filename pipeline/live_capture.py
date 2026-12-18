@@ -32,7 +32,7 @@ import cv2
 import numpy as np
 from ultralytics import YOLO
 
-from common import (REASON_TEXT, Roi, box_iou, dhash, draw_shapes, enhance, hamming, load_config, make_labelme,
+from common import (REASON_TEXT, Roi, box_iou, class_roles, dhash, draw_shapes, enhance, hamming, load_config, make_labelme,
                     plate_geometry, put_text, touches_border, write_json)
 from notify import toast
 from refine import plate_like, refine_all, refine_plate
@@ -47,6 +47,7 @@ class Analyzer:
 
     def __init__(self, cfg):
         self.cfg = cfg
+        self.roles = class_roles(cfg)
         self.tracks: dict[int, dict] = {}
         self.idx = 0
 
@@ -59,6 +60,10 @@ class Analyzer:
             ids = ids.int().cpu().tolist() if ids is not None else [None] * len(result.boxes)
             confs = result.boxes.conf.cpu().tolist()
             boxes = result.boxes.xyxy.cpu().numpy()
+            names = getattr(result, "names", None) or {}
+            clss = result.boxes.cls.int().cpu().tolist() if result.boxes.cls is not None else [0] * len(result.boxes)
+            labels = [str(names.get(c, "plate")) for c in clss]
+            roles = self.roles
             masks = []
             for k in range(len(result.boxes)):
                 m = result.masks.data[k].cpu().numpy() > 0.5
@@ -69,11 +74,13 @@ class Analyzer:
             refined = refine_all(frame, masks, cfg.get("refine", "auto"), cfg.get("refine_box_thr", 0.88)) \
                 if frame is not None else [(m, "skip") for m in masks]
             for k, (m, rstate) in enumerate(refined):
+                if roles.get(labels[k], "plate") != "plate":
+                    continue                      # 模型的菜／其他類別：不當成盤子（菜會從盤子的洞自動產生）
                 g = plate_geometry(m, cfg["food_hull_ratio"])
                 if g is None:
                     continue
                 tid = ids[k] if ids[k] is not None else -(k + 1)   # 沒有追蹤 ID 時給負號暫時編號
-                g.update(tid=tid, conf=confs[k], pred_box=boxes[k].tolist(), refine=rstate,
+                g.update(label=labels[k] if labels[k] in roles else "plate", tid=tid, conf=confs[k], pred_box=boxes[k].tolist(), refine=rstate,
                          border=touches_border(g["bbox"], w, h, cfg["border_margin"]))
                 plates.append(g)
 

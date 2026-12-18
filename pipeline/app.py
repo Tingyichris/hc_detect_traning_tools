@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
@@ -343,6 +344,10 @@ class App(tk.Tk):
             webbrowser.open(self.server_url)          # 標註工具已經開著：直接再打開網頁
             return
         if self.proc and self.proc.poll() is None:
+            if self.task_name.startswith("標註工具") and not name.startswith("標註工具"):
+                if messagebox.askyesno("關閉標註工具", f"標註工具還開著（標註都已自動存檔）。\n要關掉標註工具，開始「{name}」嗎？"):
+                    self._close_label_tool(lambda: self.run(name, args))
+                return
             messagebox.showinfo("請稍候", f"「{self.task_name}」還在執行中，結束後再開始下一個。")
             return
         env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUNBUFFERED="1")
@@ -357,11 +362,32 @@ class App(tk.Tk):
         self.v_task.set(f"{name}　執行中")
         self.dot.configure(fg="#2F9E44")
         self.btn_stop.set_enabled(True)
-        for b in self.task_buttons:
-            b.set_enabled(False)
+        if not name.startswith("標註工具"):
+            for b in self.task_buttons:
+                b.set_enabled(False)
         if name.startswith("標註工具"):
             self.btn_review.set_enabled(True)         # 分頁不小心關掉時，可以再按一次打開
         threading.Thread(target=self._reader, args=(self.proc,), daemon=True).start()
+
+    def _close_label_tool(self, then):
+        """請標註工具自己關（會先等最後一筆存檔），關好再接著做 then。"""
+        import urllib.request
+        url = getattr(self, "server_url", "")
+        try:
+            base = url.split("/?")[0]
+            urllib.request.urlopen(urllib.request.Request(base + "/api/shutdown", data=b"{}", method="POST"), timeout=3)
+        except Exception:
+            self.proc.terminate()
+        proc, t0 = self.proc, time.time()
+        self._pending_then = then
+
+        def wait():
+            if proc.poll() is None and time.time() - t0 < 15:
+                return self.after(200, wait)
+            if proc.poll() is None:
+                proc.terminate()
+                return self.after(500, wait)
+        wait()
 
     def _reader(self, proc):
         buf = b""
@@ -403,6 +429,11 @@ class App(tk.Tk):
         self.after(100, self._drain)
 
     def _after_task(self, ok):
+        if ok and self.task_name == "建立資料集":
+            self.show_dataset_summary()
+        then, self._pending_then = getattr(self, "_pending_then", None), None
+        if then:
+            return self.after(300, then)
         if self.task_name == "錄影" and self.new_videos:
             vids, self.new_videos = self.new_videos, []
             if messagebox.askyesno("切圖標註", f"錄好 {len(vids)} 段影片。\n要現在每 {self.every} 秒切圖並自動標註嗎？"):
@@ -413,6 +444,16 @@ class App(tk.Tk):
             self.run(name, args)
         elif self.queue_tasks:
             self.queue_tasks.clear()
+
+    def show_dataset_summary(self):
+        """建好資料集後，跳出這一版總共幾張、新加了幾張。"""
+        import zipfile
+        rels = sorted(Path(self.cfg["releases_dir"]).glob("dataset_v*.zip"), key=lambda p: p.stat().st_mtime)
+        try:
+            txt = zipfile.ZipFile(rels[-1]).read("資料集說明.txt").decode("utf-8")
+        except Exception:
+            return
+        messagebox.showinfo("資料集建立完成", txt + "\n\n所有版本的紀錄：data\\releases\\資料集紀錄.txt")
 
     @property
     def every(self):

@@ -7,9 +7,12 @@ device: cpu              # 有 NVIDIA GPU 可改 0
 retina_masks: true       # 用原圖解析度輸出遮罩，邊緣較精準（建議保持 true）
 
 # ---------- 類別（編號固定，不要改） ----------
+# name＝顯示名稱；role＝類型：plate 盤子類（會挖掉同組的菜）、food 菜類（從盤子挖掉）、other 其他獨立物件
+# enabled＝建資料集時要不要輸出這一類（false 的類別仍可標註，例如菜只用來挖空盤子）
+# 新類別可以在標註工具按「＋」新增，會自動加在這裡
 classes:
-  plate: {id: 0, enabled: true}
-  food:  {id: 1, enabled: false}   # 菜品開關：改 true 後，建資料集會多輸出 food 類別
+  plate: {id: 0, enabled: true, name: 盤子, role: plate}
+  food:  {id: 1, enabled: false, name: 菜, role: food}   # 菜品開關：改 true 後，建資料集會多輸出 food 類別
 
 # ---------- 鏡頭 ----------
 camera: 1                # 鏡頭編號（0 = 第一支，1 = 第二支／USB 鏡頭）
@@ -67,7 +70,7 @@ open_report_on_exit: true
 # ---------- 建資料集 ----------
 base_coco: D:/AI_train/coco-segmentation.zip   # 原始人工標註（含固定驗證集）
 include_confident: true  # 高信心自動標註是否直接加入訓練
-drive_dir: ""            # Google Drive 同步資料夾，例如 G:/我的雲端硬碟/AI_train；留空 = 不複製
+drive_dir: "G:/我的雲端硬碟/hc_訓練/dataset"            # Google Drive 同步資料夾，例如 G:/我的雲端硬碟/AI_train；留空 = 不複製
 
 # ---------- 路徑 ----------
 sessions_dir: D:/AI_train/work/sessions

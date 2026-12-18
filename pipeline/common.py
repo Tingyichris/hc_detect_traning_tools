@@ -34,7 +34,51 @@ def load_config(path: str | Path | None = None) -> dict:
 
 
 def enabled_classes(cfg) -> dict[str, int]:
-    return {k: v["id"] for k, v in cfg["classes"].items() if v.get("enabled")}
+    """要輸出的類別 → YOLO 編號。依 config 的 id 排序後重新編成 0,1,2…（YOLO 規定編號要連續）。"""
+    ks = [c["key"] for c in class_list(cfg) if c["enabled"]]
+    return {k: i for i, k in enumerate(ks)}
+
+
+def class_list(cfg) -> list[dict]:
+    """所有類別（含關閉的），依 id 排序：[{key, id, name, role, enabled, color}]"""
+    out = []
+    for k, v in (cfg.get("classes") or {}).items():
+        v = v or {}
+        role = v.get("role") or {"plate": "plate", "food": "food"}.get(k, "other")
+        out.append({"key": k, "id": int(v.get("id", 99)), "name": str(v.get("name") or k), "role": role,
+                    "enabled": bool(v.get("enabled")), "color": v.get("color")})
+    return sorted(out, key=lambda c: c["id"])
+
+
+def class_roles(cfg) -> dict[str, str]:
+    return {c["key"]: c["role"] for c in class_list(cfg)}
+
+
+def add_class(cfg_path, key: str, name: str, role: str, color: str | None = None) -> dict:
+    """在 config.yaml 的 classes: 區塊最後加一行（保留註解）。回傳新類別。"""
+    import re
+    key = key.strip()
+    if not key or not re.fullmatch(r"[^\s:{}\[\],#'\"]+", key) or key.startswith("_"):
+        raise ValueError("類別代號不能有空白或 : { } [ ] , # 引號，也不能用 _ 開頭")
+    if role not in ("plate", "food", "other"):
+        raise ValueError("類型要是 plate / food / other")
+    p = Path(cfg_path)
+    lines = p.read_text(encoding="utf-8").splitlines()
+    cfg = yaml.safe_load("\n".join(lines))
+    if key in (cfg.get("classes") or {}):
+        raise ValueError(f"已經有「{key}」這個類別")
+    nid = max([c["id"] for c in class_list(cfg)] + [-1]) + 1
+    i = next(k for k, ln in enumerate(lines) if ln.rstrip() == "classes:")
+    j = i + 1
+    while j < len(lines) and (lines[j].startswith((" ", "\t")) or not lines[j].strip()):
+        j += 1
+    while lines[j - 1].strip() == "":
+        j -= 1
+    nm = name.strip().replace('"', "") or key
+    extra = f", color: \"{color}\"" if color else ""
+    lines.insert(j, f"  {key}: {{id: {nid}, enabled: true, name: \"{nm}\", role: {role}{extra}}}")
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"key": key, "id": nid, "name": nm, "role": role, "enabled": True, "color": color}
 
 
 # ---------------- ROI（和 plate_detect 一樣：裁到範圍外框、外面塗黑） ----------------
@@ -206,7 +250,7 @@ def make_labelme(image_name: str, h: int, w: int, plates: list[dict], missing: l
         elif p["reasons"]:
             desc = "⚠ " + "；".join(REASON_TEXT[r] for r in p["reasons"]) + f"（{desc}）"
         for poly in p["outers"]:
-            shapes.append({"label": "plate", "points": poly.astype(float).tolist(), "group_id": int(p["tid"]),
+            shapes.append({"label": p.get("label", "plate"), "points": poly.astype(float).tolist(), "group_id": int(p["tid"]),
                            "shape_type": "polygon", "flags": {"has_food": p["has_food"]},
                            "description": desc})
         for hole in p["holes"]:
@@ -222,31 +266,40 @@ def make_labelme(image_name: str, h: int, w: int, plates: list[dict], missing: l
             "imagePath": image_name, "imageData": None, "imageHeight": h, "imageWidth": w, "meta": meta}
 
 
-def labelme_instances(d: dict, h: int, w: int):
-    """LabelMe JSON → [(plate_mask 已挖掉同組的菜, [food_mask...])]。同一個 group_id 的 plate 多塊會合併。"""
+def labelme_instances(d: dict, h: int, w: int, roles: dict | None = None):
+    """LabelMe JSON → [(類別, 主遮罩 或 None, [(菜類別, 菜遮罩)...])]
+    盤子類：同一個 group_id 的多塊合併，並挖掉同組的菜類；其他類：每個形狀各自一個物件。"""
+    roles = roles or {"plate": "plate", "food": "food"}
     groups = defaultdict(lambda: {"plate": [], "food": []})
+    out = []
+
+    def fill(pts):
+        m = np.zeros((h, w), np.uint8)
+        cv2.fillPoly(m, [np.asarray(pts, float).round().astype(np.int32)], 1)
+        return m
+
     for k, s in enumerate(d.get("shapes", [])):
-        if s["label"] not in ("plate", "food") or len(s["points"]) < 3:
+        role = roles.get(s["label"])
+        if role is None or len(s["points"]) < 3 or s.get("shape_type", "polygon") != "polygon":
+            continue
+        if role == "other":
+            out.append((s["label"], fill(s["points"]), []))
             continue
         gid = s.get("group_id")
         gid = ("solo", k) if gid is None else gid
-        groups[gid][s["label"]].append(np.asarray(s["points"], float))
-    out = []
-    for gid, g in groups.items():
-        foods = []
-        for f in g["food"]:
-            fm = np.zeros((h, w), np.uint8)
-            cv2.fillPoly(fm, [f.round().astype(np.int32)], 1)
-            foods.append(fm)
+        groups[gid][role].append(s)
+    for g in groups.values():
+        foods = [(s["label"], fill(s["points"])) for s in g["food"]]
         if not g["plate"]:          # 沒有盤子的菜（自己成一組）
-            out.append((None, foods))
+            out.append((None, None, foods))
             continue
+        labs = [s["label"] for s in g["plate"]]
         pm = np.zeros((h, w), np.uint8)
-        for p in g["plate"]:
-            cv2.fillPoly(pm, [p.round().astype(np.int32)], 1)
-        for fm in foods:
+        for s in g["plate"]:
+            pm |= fill(s["points"])
+        for _, fm in foods:
             pm[fm > 0] = 0
-        out.append((pm, foods))
+        out.append((max(set(labs), key=labs.count), pm, foods))
     return out
 
 

@@ -35,7 +35,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 </ul>
 </li>
 <li><strong>標註修改工具</strong>：不用另外安裝。<code>3_審查標註.bat</code> 是內建的工具。</li>
-<li><strong>Google Drive 電腦版</strong>：安裝並登入後，電腦會多出一個 <code>G:</code> 槽。把 <code>pipeline\config.yaml</code> 裡的 <code>drive_dir</code> 改成 <code>G:/我的雲端硬碟/AI_train</code>，之後建好的資料集會自動複製過去，Colab 就讀得到。</li>
+<li><strong>Google Drive 電腦版</strong>：安裝並登入後，電腦會多出一個 <code>G:</code> 槽。在主控台「設定」的「Google Drive 資料夾」填 <code>G:/我的雲端硬碟/hc_訓練/dataset</code>。之後建好的資料集會自動複製到這個資料夾，Colab notebook 會自動抓最新的版本。</li>
 <li><strong>Colab notebook</strong>：把 <code>D:\AI_train\yolo26n_seg_train_colab.ipynb</code> 上傳到 Google Drive，用 Colab 開啟，並在「執行階段 → 變更執行階段類型」選 GPU。</li>
 </ol>
 <p>測試通知能不能用：執行 <code>python D:\AI_train\pipeline\notify.py</code>，右下角應該會跳出一則測試通知。</p>
@@ -147,17 +147,17 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <p>第一次一定要用正確轉換的資料重新訓練一次。舊模型的遮罩之所以像方框，是因為原始標註裡約 55% 是 RLE 格式，舊 notebook 遇到 RLE 會直接用外框矩形代替，模型學到的就是方框。</p>
 <ol>
 <li>建資料集：<code>python D:\AI_train\pipeline\build_dataset.py --no-sessions</code>。這會產生 <code>data\releases\dataset_v001.zip</code>，畫面上會顯示轉換檢查結果，以及空盤／有菜的比例。（<code>dataset_v001.zip</code> 已經建好，這一步可以略過。）</li>
-<li>把 zip 放到 Google Drive 的 <code>hc_訓練/dataset/</code>。如果在 <code>config.yaml</code> 把 <code>drive_dir</code> 設成 <code>G:/我的雲端硬碟/hc_訓練</code>，上一步就會自動複製到 <code>hc_訓練/releases/</code>（這時 <code>DATA_SOURCE</code> 改指向那裡）。</li>
-<li>在 Colab 開啟 notebook，只需要改第 2 格：<ul>
-<li><code>DATA_SOURCE</code>：資料 zip 的路徑。目前設成 <code>/content/drive/MyDrive/hc_訓練/dataset/coco-segmentation.zip</code>（Roboflow 原始匯出，notebook 已能正確轉換 RLE）；之後換成本機建好的 <code>dataset_vNNN.zip</code> 也可以，兩者轉出來的結果相同</li>
-<li><code>MODEL</code>：保持 <code>yolo26n-seg.pt</code>，從頭訓練。不要用舊的 best.pt 接著訓練，它已經學會畫方框了。</li>
-<li><code>MASK_RATIO</code>：保持 2，遮罩邊緣會學得比較細。這一行不能刪，訓練那一格會用到。</li>
-<li><code>SAVE_DIR</code>：目前是 <code>/content/drive/MyDrive/hc_訓練/weights</code>，<code>EPOCHS</code> 是 300</li>
-</ul>
-</li>
-<li>選「執行階段 → 全部執行」。第 5 格會畫出幾張標註讓你確認，盤子應該是貼著盤緣的橢圓，而不是方框。</li>
-<li>訓練完成後，<code>best.pt</code> 在 Drive 的 <code>hc_訓練/weights/yolo26n_seg/weights/</code>，把它下載回電腦，然後照下一節「評估與換版」的步驟換上。</li>
+<li>把 zip 放到 Google Drive 的 <code>hc_訓練/dataset/</code>。如果設定了 <code>drive_dir</code>（例如 <code>G:/我的雲端硬碟/hc_訓練/dataset</code>），上一步就會自動複製進去。</li>
 </ol>
+<p><strong>每次都用最新的 <code>dataset_vNNN.zip</code> 訓練就好，不用另外合併。</strong> 它已經包含原本的 COCO 資料集（train／valid／test 切分維持不變），再加上所有已審查的新資料。只用新資料訓練的話，模型會忘掉舊的情況，而且 valid 驗證集沒了，新舊模型的分數就沒辦法比較。
+3. 在 Colab 開啟 notebook，只需要改第 2 格：
+    - <code>DATA_SOURCE</code>：預設 <code>'latest'</code>，會自動用 <code>DATA_DIR</code>（<code>hc_訓練/dataset</code>，含子資料夾）裡版本號最大的 <code>dataset_vNNN.zip</code>，平常不用改。要用別的資料就填完整路徑，例如原本的 <code>/content/drive/MyDrive/hc_訓練/dataset/coco-segmentation.zip</code>。
+    - <code>RUN_NAME</code>：預設 <code>'auto'</code>，結果存到 <code>hc_訓練/weights/yolo26n_seg_dataset_vNNN/</code>。每個資料集版本分開存，不會蓋掉上一次的模型。
+    - <code>MODEL</code>：保持 <code>yolo26n-seg.pt</code>，從頭訓練。不要用舊的 best.pt 接著訓練，它已經學會畫方框了。
+    - <code>MASK_RATIO</code>：保持 2，遮罩邊緣會學得比較細。這一行不能刪，訓練那一格會用到。
+    - <code>SAVE_DIR</code>：目前是 <code>/content/drive/MyDrive/hc_訓練/weights</code>，<code>EPOCHS</code> 是 300
+4. 選「執行階段 → 全部執行」。第 5 格會畫出幾張標註讓你確認，盤子應該是貼著盤緣的橢圓，而不是方框。
+5. 訓練完成後，<code>best.pt</code> 在 Drive 的 <code>hc_訓練/weights/yolo26n_seg_dataset_vNNN/weights/</code>，把它下載回電腦，然後照下一節「評估與換版」的步驟換上。</p>
 <h2>評估與換版</h2>
 <p>新模型要在固定驗證集上比舊模型好，才會被換上。一個指令就能完成比較和換版：</p>
 <pre><code>python D:\AI_train\pipeline\promote.py 下載的best.pt路徑
@@ -503,13 +503,15 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <li><strong>檢查</strong>：主控台按「開始審查」，每張按空白鍵確認或按 K 丟棄，直到「待審」歸零。</li>
 <li><strong>建資料集</strong>：雙擊 <code>4_建立資料集.bat</code>（或執行 <code>python D:\AI_train\pipeline\build_dataset.py</code>）<ul>
 <li>輸出下一個版本的 <code>dataset_vNNN.zip</code>。有設定 <code>drive_dir</code> 的話，會自動複製到 Google Drive。</li>
+<li>建好後會跳出摘要，寫著這一版總共幾張（train／val／test）、原本 COCO 幾張、新資料幾張、每段錄影收了幾張（沒收的也列出原因），以及比上一版多幾張。</li>
+<li>同樣的摘要存在三個地方：zip 裡的 <code>資料集說明.txt</code>、累積所有版本的 <code>data\releases\資料集紀錄.txt</code>（最新的在最上面，也會複製到 Google Drive），以及 Colab 訓練結果資料夾裡的 <code>資料集說明.txt</code>。所以看到任何一個模型，都查得到它是用多少張訓練的。</li>
 <li>會收進來的：原始人工標註、高信心自動標註、空畫面，以及你按空白鍵確認過的畫面。</li>
 <li>不會收進來的：還沒確認的、按 K 丟棄的、還留著 <code>?</code> 框的。畫面上會告訴你各跳過了幾張。</li>
 <li>新資料一律放進 train，<strong>固定驗證集永遠不變</strong>，所以每一版的分數可以直接互相比較。</li>
 <li>如果空盤和有菜的比例太不平均（其中一種低於 20%），會提醒你多錄比較少的那種情況。</li>
 </ul>
 </li>
-<li><strong>訓練</strong>：在 Colab 把 <code>DATA_SOURCE</code> 改成新的 zip，全部執行。<code>MODEL</code> 可以改成目前的 best.pt 接著訓練；建議每隔幾輪用 <code>yolo26n-seg.pt</code> 從頭訓練一次。</li>
+<li><strong>訓練</strong>：在 Colab 直接全部執行（<code>DATA_SOURCE = 'latest'</code> 會自動用最新的 zip）。<code>MODEL</code> 可以改成目前的 best.pt 接著訓練；建議每隔幾輪用 <code>yolo26n-seg.pt</code> 從頭訓練一次。</li>
 <li><strong>換版</strong>：下載新的 best.pt，執行 <code>python D:\AI_train\pipeline\promote.py 新的best.pt</code>。</li>
 </ol>
 <h2>設定檔與菜品開關</h2>
@@ -602,6 +604,53 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <li>舊資料如果有菜卻沒標 food，模型會學到「菜＝背景」。所以開啟之後，舊資料也要補標菜品。</li>
 </ul>
 <p>類別編號已經固定（plate＝0、food＝1），標註規則也不變（盤子不包含菜、用 group_id 綁定），所以舊資料不需要重新編號或重畫。</p>
+<h3>為什麼標註裡有「菜」</h3>
+<p>規則是「盤子不包含菜」，所以盤子上被菜蓋住的那一塊，會自動標成「菜」，用來把盤子挖空。<code>food</code> 關閉時，建資料集<strong>只輸出盤子</strong>，「菜」只負責挖空，不會變成訓練類別。也就是說，這些「菜」形狀要保留，不要刪掉，刪了盤子就會把菜包進去。</p>
+<h3>自訂類別</h3>
+<p>在標註工具上方的類別列，按最右邊的「＋」：</p>
+<ol>
+<li>輸入<strong>名稱</strong>（顯示用，例如：紅盤、鮭魚、碗）。</li>
+<li>輸入<strong>英文代號</strong>（選填）。訓練出來的模型用這個名字，留空就和名稱一樣。</li>
+<li>選<strong>類型</strong>：</li>
+</ol>
+<table>
+<thead>
+<tr>
+<th>類型</th>
+<th>用途</th>
+<th>例子</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>盤子類</td>
+<td>和「盤子」一樣：會挖掉同組的菜，自動算水平外框，可以用智慧框選和筆刷</td>
+<td>紅盤、黃盤</td>
+</tr>
+<tr>
+<td>菜類</td>
+<td>畫在盤子上，會從同組的盤子挖掉</td>
+<td>鮭魚、玉子</td>
+</tr>
+<tr>
+<td>其他物件</td>
+<td>獨立的東西，不挖也不被挖</td>
+<td>碗、杯子</td>
+</tr>
+</tbody>
+</table>
+<p>新增後會寫進 <code>config.yaml</code> 的 <code>classes</code>，並且預設輸出到資料集。</p>
+<ul>
+<li><strong>切換類別</strong>：類別列由左到右對應數字鍵 <code>1</code>～<code>9</code>。要改已畫好的形狀，選取後用右側「類別」下拉選單。</li>
+<li><strong>不想輸出某一類</strong>：把 <code>config.yaml</code> 裡那一行的 <code>enabled</code> 改成 <code>false</code>，或把它從清單刪掉（已標的形狀會被忽略）。</li>
+<li><strong>YOLO 編號</strong>：建資料集時，所有 <code>enabled: true</code> 的類別會依 id 順序重新編成 0、1、2…（YOLO 規定要連續），對照寫在 zip 裡的 <code>data.yaml</code>。</li>
+</ul>
+<p><strong>重要：新類別要標得夠多、夠完整。</strong></p>
+<ul>
+<li>原本的 COCO 資料和舊標註裡，所有盤子都是 <code>plate</code>。如果新增「紅盤」，舊資料裡的紅盤仍然是 <code>plate</code>，模型會被兩種答案混淆。</li>
+<li>要拆盤子種類，就要把舊資料的盤子也改標，或至少新資料的每一張都標完整。</li>
+<li>每一類最好有幾百個以上的例子，模型才學得起來。</li>
+</ul>
 <h2>疑難排解</h2>
 <table>
 <thead>

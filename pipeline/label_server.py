@@ -19,7 +19,8 @@ from urllib.parse import parse_qs, unquote, urlparse
 import cv2
 import numpy as np
 
-from common import REASON_PRIORITY, REASON_TEXT, load_config, plate_geometry, read_json, write_json
+from common import (PIPELINE_DIR, REASON_PRIORITY, REASON_TEXT, add_class, class_list, class_roles, load_config,
+                    plate_geometry, read_json, write_json)
 from refine import plate_like, refine_plate
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -31,6 +32,11 @@ class State:
     root: Path = Path(".")
     last_ping = time.time()
     pinged = False
+    cfg_path: Path = PIPELINE_DIR / "config.yaml"
+
+
+def role(label) -> str | None:
+    return "check" if label == "_check" else class_roles(State.cfg).get(label)
 
 
 def item_info(jp: Path) -> dict:
@@ -48,7 +54,7 @@ def item_info(jp: Path) -> dict:
     return {"id": rel, "session": jp.parent.parent.name, "bucket": jp.parent.name, "name": jp.stem,
             "status": status, "reasons": [REASON_TEXT.get(r, r) for r in reasons],
             "priority": max([REASON_PRIORITY.get(r, 1) for r in reasons] or [1]),
-            "plates": sum(1 for s in d.get("shapes", []) if s.get("label") == "plate")}
+            "plates": sum(1 for s in d.get("shapes", []) if role(s.get("label")) == "plate")}
 
 
 def list_items(bucket: str):
@@ -70,11 +76,13 @@ def safe_path(rel: str) -> Path:
     return p
 
 
-def shapes_from_mask(m: np.ndarray, gid, has_manual_food=False, desc="人工修改"):
+def shapes_from_mask(m: np.ndarray, gid, has_manual_food=False, desc="人工修改", label="plate"):
     g = plate_geometry(m.astype(np.uint8), State.cfg.get("food_hull_ratio", 0.93))
     if g is None:
         return []
-    out = [{"label": "plate", "points": p.astype(float).tolist(), "group_id": gid, "shape_type": "polygon",
+    if role(label) != "plate":
+        label = "plate"
+    out = [{"label": label, "points": p.astype(float).tolist(), "group_id": gid, "shape_type": "polygon",
             "flags": {"has_food": bool(g["has_food"] or has_manual_food)}, "description": desc}
            for p in g["outers"]]
     out += [{"label": "food", "points": h.astype(float).tolist(), "group_id": gid, "shape_type": "polygon",
@@ -85,10 +93,10 @@ def shapes_from_mask(m: np.ndarray, gid, has_manual_food=False, desc="人工修�
 def group_mask(shapes, h, w):
     m = np.zeros((h, w), np.uint8)
     for s in shapes:
-        if s.get("label") == "plate" and len(s["points"]) >= 3:
+        if role(s.get("label")) in ("plate", "other") and len(s["points"]) >= 3:
             cv2.fillPoly(m, [np.asarray(s["points"]).round().astype(np.int32)], 1)
     for s in shapes:
-        if s.get("label") == "food" and len(s["points"]) >= 3:
+        if role(s.get("label")) == "food" and len(s["points"]) >= 3:
             cv2.fillPoly(m, [np.asarray(s["points"]).round().astype(np.int32)], 0)
     return m
 
@@ -114,7 +122,8 @@ def api_smart(req):
         new = np.zeros((h, w), np.uint8)
         cv2.ellipse(new, ((x0 + x1) / 2, (y0 + y1) / 2), ((x1 - x0) / 2, (y1 - y0) / 2), 0, 0, 360, 1, -1)
         new[others] = 0
-    return {"ok": True, "state": st, "shapes": shapes_from_mask(new, req.get("group_id"), desc="智慧框選")}
+    return {"ok": True, "state": st,
+            "shapes": shapes_from_mask(new, req.get("group_id"), desc="智慧框選", label=req.get("label", "plate"))}
 
 
 def api_brush(req):
@@ -123,7 +132,9 @@ def api_brush(req):
     d = read_json(jp)
     h, w = d["imageHeight"], d["imageWidth"]
     shapes = req.get("shapes", [])
-    manual = [s for s in shapes if s.get("label") == "food" and not str(s.get("description", "")).startswith(AUTO_HOLE)]
+    manual = [s for s in shapes if role(s.get("label")) == "food"
+              and not str(s.get("description", "")).startswith(AUTO_HOLE)]
+    plab = next((s["label"] for s in shapes if role(s.get("label")) == "plate"), req.get("label", "plate"))
     m = group_mask(shapes, h, w)
     for st in req.get("strokes", []):
         pts = np.asarray(st["pts"], float).round().astype(np.int32)
@@ -135,14 +146,14 @@ def api_brush(req):
                 cv2.line(m, tuple(pts[k - 1]), tuple(pts[k]), val, 2 * r)
     others = group_mask(req.get("others", []), h, w) > 0
     m[others] = 0
-    out = shapes_from_mask(m, req.get("group_id"), bool(manual))
+    out = shapes_from_mask(m, req.get("group_id"), bool(manual), label=plab)
     if out:
         mm = np.zeros((h, w), np.uint8)
         for s in manual:
             cv2.fillPoly(mm, [np.asarray(s["points"]).round().astype(np.int32)], 1)
         keep = []
         for s in out:   # 已經被手畫的菜蓋住的自動洞，不重複
-            if s["label"] == "food":
+            if s["label"] == "food" and s.get("description") == AUTO_HOLE:
                 hm = np.zeros((h, w), np.uint8)
                 cv2.fillPoly(hm, [np.asarray(s["points"]).round().astype(np.int32)], 1)
                 if (hm & mm).sum() > 0.5 * max(1, hm.sum()):
@@ -203,7 +214,8 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/api/ping":
                 return self._json({"ok": True})
             if u.path == "/api/info":
-                return self._json({"reasons": REASON_TEXT})
+                State.cfg = load_config(State.cfg_path)       # 重新讀，拿到最新的類別
+                return self._json({"reasons": REASON_TEXT, "classes": class_list(State.cfg)})
         except Exception as e:  # noqa: BLE001
             return self._json({"ok": False, "msg": str(e)}, 400)
         self._json({"ok": False, "msg": "not found"}, 404)
@@ -213,6 +225,17 @@ class Handler(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0))
         try:
             req = json.loads(self.rfile.read(n).decode("utf-8"))
+            if urlparse(self.path).path == "/api/class":     # 新增類別（寫進 config.yaml）
+                try:
+                    c = add_class(State.cfg_path, req.get("key") or req.get("name", ""), req.get("name", ""),
+                                  req.get("role", "other"), req.get("color"))
+                except ValueError as e:
+                    return self._json({"ok": False, "msg": str(e)})
+                State.cfg = load_config(State.cfg_path)
+                return self._json({"ok": True, "cls": c, "classes": class_list(State.cfg)})
+            if urlparse(self.path).path == "/api/shutdown":     # 主控台要開始別的工作時會叫它關掉
+                State.quit = True
+                return self._json({"ok": True})
             fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush}.get(urlparse(self.path).path)
             if fn is None:
                 return self._json({"ok": False, "msg": "not found"}, 404)
@@ -229,7 +252,8 @@ def main():
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--idle", type=int, default=30, help="瀏覽器關掉幾秒後自動結束")
     args = ap.parse_args()
-    State.cfg = load_config(args.config)
+    State.cfg_path = Path(args.config) if args.config else State.cfg_path
+    State.cfg = load_config(State.cfg_path)
     State.root = Path(State.cfg["sessions_dir"])
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
     url = f"http://127.0.0.1:{srv.server_address[1]}/?bucket={args.bucket}"
@@ -241,6 +265,9 @@ def main():
     try:
         while True:
             time.sleep(2)
+            if getattr(State, "quit", False):
+                time.sleep(1)                      # 讓瀏覽器最後一筆存檔寫完
+                break
             if State.pinged and time.time() - State.last_ping > args.idle:
                 break
             if not State.pinged and time.time() - State.last_ping > 300:   # 5 分鐘都沒打開
