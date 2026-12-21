@@ -192,7 +192,7 @@ def api_brush(req):
     return {"ok": True, "shapes": out}
 
 
-DISH_FLAGS = ("dish", "dish_by", "dish_guess", "dish_conf", "color_ok")
+DISH_FLAGS = ("dish", "dish_by", "dish_guess", "dish_conf")
 
 
 def api_save(req):
@@ -279,9 +279,6 @@ def _entry_write(key, dish=D.KEEP, extra=None):
         if dish is not D.KEEP:
             e["dish"], e["by"] = dish, "human" if dish else None
             e["not_food"] = dish == D.NONE
-        for k, v in (extra or {}).items():
-            if k == "color_ok":
-                e["color_ok"] = bool(v)
         # 同一個檔案的其他盤也要更新修改時間，下次掃描才不會整個重算
         for k2, e2 in Dish.idx.entries.items():
             if e2["rel"] == rel:
@@ -298,14 +295,6 @@ def api_dish_assign(req):
     if Dish.idx:
         Dish.idx.save()
     return {"ok": True, "n": n}
-
-
-def api_dish_color_ok(req):
-    for k in req.get("keys", []):
-        _entry_write(k, extra={"color_ok": True if req.get("value", True) else None})
-    if Dish.idx:
-        Dish.idx.save()
-    return {"ok": True}
 
 
 def api_dish_menu(req):
@@ -350,23 +339,6 @@ def api_dish_menu(req):
             if Dish.idx and any(e.get("dish") == req["id"] for e in Dish.idx.entries.values()):
                 return {"ok": False, "msg": "這道菜還有標過的盤子，請先搬走或合併"}
             m["dishes"] = [d for d in m["dishes"] if d["id"] != req["id"]]
-            D.save_menu(cfg, m)
-            return {"ok": True, "menu": m}
-        if op == "color_add":
-            if not name:
-                return {"ok": False, "msg": "請輸入名稱"}
-            c = {"id": D.new_id(m, "c"), "name": name, "lab": req["lab"]}
-            m["colors"].append(c)
-            D.save_menu(cfg, m)
-            return {"ok": True, "color": c, "menu": m}
-        if op == "color_rename":
-            for c in m["colors"]:
-                if c["id"] == req["id"]:
-                    c["name"] = name
-            D.save_menu(cfg, m)
-            return {"ok": True, "menu": m}
-        if op == "color_delete":
-            m["colors"] = [c for c in m["colors"] if c["id"] != req["id"]]
             D.save_menu(cfg, m)
             return {"ok": True, "menu": m}
     return {"ok": False, "msg": "不認得的操作"}
@@ -437,8 +409,7 @@ class Handler(BaseHTTPRequestHandler):
                 State.quit = True
                 return self._json({"ok": True})
             fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush,
-                  "/api/dish/assign": api_dish_assign, "/api/dish/menu": api_dish_menu,
-                  "/api/dish/color_ok": api_dish_color_ok}.get(urlparse(self.path).path)
+                  "/api/dish/assign": api_dish_assign, "/api/dish/menu": api_dish_menu}.get(urlparse(self.path).path)
             if fn is None:
                 return self._json({"ok": False, "msg": "not found"}, 404)
             return self._json(fn(req))

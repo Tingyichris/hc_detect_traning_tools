@@ -1,9 +1,9 @@
-"""品項（這盤是哪一道菜）與盤色：共用的計算。
+"""品項（這盤是哪一道菜）：共用的計算。
 
 品項掛在「盤子」上：同一組（group_id）的盤子形狀 flags 裡記
     dish     = 菜單代號（例如 d003），"_none" = 不是菜／空盤
     dish_by  = "human"（人確認過）
-菜單、盤色名稱存在 work/dish/menu.json；特徵、縮圖是從標註檔算出來的快取（work/dish/），隨時可以重算。
+菜單存在 work/dish/menu.json；特徵、縮圖是從標註檔算出來的快取（work/dish/），隨時可以重算。
 
 特徵：只切「菜」的部分（盤子塗灰），用 DINOv2 ViT-S/14（本機快取的權重，不連網）。
 """
@@ -45,7 +45,6 @@ def load_menu(cfg) -> dict:
     except Exception:
         m = {}
     m.setdefault("dishes", [])
-    m.setdefault("colors", [])
     m.setdefault("seq", {"d": 0, "c": 0})
     return m
 
@@ -127,18 +126,6 @@ def context_thumb(img: np.ndarray, m: np.ndarray, size: int = 160) -> bytes:
     s = size / max(c.shape[:2])
     c = cv2.resize(c, (max(1, round(c.shape[1] * s)), max(1, round(c.shape[0] * s))), interpolation=cv2.INTER_AREA)
     return cv2.imencode(".jpg", c, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
-
-
-def plate_lab(img: np.ndarray, pm: np.ndarray):
-    """盤子本身（挖掉菜、往內縮一點避開邊緣）的中位數顏色，Lab。"""
-    k = max(3, int(np.sqrt(pm.sum()) * 0.05) | 1)
-    core = cv2.erode(pm, np.ones((k, k), np.uint8))
-    if core.sum() < 80:
-        core = pm
-    if core.sum() < 30:
-        return None
-    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB)[core > 0]
-    return [float(v) for v in np.median(lab, axis=0)]
 
 
 def geo_hash(rel: str, g: dict) -> str:
@@ -261,8 +248,7 @@ class Index:
                 guess, gconf = group_guess(g)
                 e = self.entries.get(key)
                 upd = {"mtime": mt, "dish": dish, "by": by, "mguess": guess, "mconf": gconf, "discard": discard,
-                       "not_food": any((s.get("flags") or {}).get("not_food") for s in g["food"]),
-                       "color_ok": any((s.get("flags") or {}).get("color_ok") for s in g["plate"])}
+                       "not_food": any((s.get("flags") or {}).get("not_food") for s in g["food"])}
                 if e and e.get("geo") == geo and key in self.feats:
                     e.update(upd)
                     seen.add(key)
@@ -319,7 +305,7 @@ class Index:
                 parts = rel.split("/")
                 e = {"key": f"{rel}#{gid}", "rel": rel, "gid": gid, "geo": geo, "session": parts[0],
                      "bucket": parts[1], "name": Path(parts[-1]).stem, "pieces": pieces, "sharp": round(sharp, 1),
-                     "lab": plate_lab(img, pm), "area": int(fm.sum()), **upd}
+                     "area": int(fm.sum()), **upd}
                 batch.append((e["key"], crop, e))
                 if len(batch) >= 32:
                     flush()
@@ -443,20 +429,6 @@ def cluster(F: np.ndarray, k: int) -> list[int]:
     return [int(x) for x in fcluster(linkage(F, "ward"), k, "maxclust")]
 
 
-def color_dist(a, b) -> float:
-    return float(np.sqrt(0.5 * (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2))
-
-
-def assign_color(lab, colors: list[dict], max_d: float = 14.0):
-    if lab is None or not colors:
-        return None
-    d = [(color_dist(lab, c["lab"]), c["id"]) for c in colors if c.get("lab")]
-    if not d:
-        return None
-    best = min(d)
-    return best[1] if best[0] <= max_d else None
-
-
 # ---------------- 「品項」頁要顯示的內容 ----------------
 def build_view(idx: Index, cfg) -> dict:
     menu = load_menu(cfg)
@@ -467,7 +439,7 @@ def build_view(idx: Index, cfg) -> dict:
     keys = [k for k, e in idx.entries.items() if not e.get("discard")]
     E = [idx.entries[k] for k in keys]
     if not E:
-        return {"thr": None, "menu": [], "colors": [], "units": {}, "sections": [], "byDish": {}, "counts": {}}
+        return {"thr": None, "menu": [], "units": {}, "sections": [], "byDish": {}, "counts": {}}
     F = np.array([idx.feats[k] for k in keys], np.float32)
     F /= np.maximum(np.linalg.norm(F, axis=1, keepdims=True), 1e-9)
     groups = units_of(E, F)
@@ -483,10 +455,6 @@ def build_view(idx: Index, cfg) -> dict:
     thr, cover = auto_threshold(GF, glab, [unit_of[i] for i in gi], default=float(cfg.get("dish_conf_thr", 0.8)))
     low = thr - 0.1
 
-    # 盤色
-    named_colors = [c for c in menu["colors"] if c.get("lab")]
-    ecolor = [assign_color(e.get("lab"), named_colors) for e in E]
-
     units = {}
     for u, g in enumerate(groups):
         g = sorted(g, key=lambda i: -E[i].get("sharp", 0))           # 最清楚的當代表
@@ -500,35 +468,13 @@ def build_view(idx: Index, cfg) -> dict:
                 guess, conf = vote(GF @ c, glab)
             elif rep.get("mguess") in names:
                 guess, conf = rep["mguess"], rep.get("mconf", 0.0)
-        cols = Counter(ecolor[i] for i in g if ecolor[i])
         units[rep["key"]] = {"id": rep["key"], "members": [E[i]["key"] for i in g], "thumb": rep["geo"],
                              "dish": dish, "guess": guess, "conf": round(conf, 3), "session": rep["session"],
                              "bucket": rep["bucket"], "rel": rep["rel"], "pieces": rep.get("pieces", 1),
-                             "sharp": rep.get("sharp", 0), "color": cols.most_common(1)[0][0] if cols else None,
-                             "color_ok": any(E[i].get("color_ok") for i in g), "_c": c}
-
-    # 每道菜最常見的盤色 → 對不上的列為可疑
-    dish_color = {}
-    per = defaultdict(Counter)
-    for i in gi:
-        if ecolor[i] and E[i]["dish"] != NONE:
-            per[E[i]["dish"]][ecolor[i]] += 1
-    for dsh, cnt in per.items():
-        col, n = cnt.most_common(1)[0]
-        if sum(cnt.values()) >= 5 and n / sum(cnt.values()) >= 0.8:
-            dish_color[dsh] = col
-    suspect = []
-    for u in units.values():
-        d = u["dish"] or (u["guess"] if u["conf"] >= low else None)
-        if d in dish_color and u["color"] and u["color"] != dish_color[d] and not u["color_ok"]:
-            u["why"] = "盤色和品項對不上"
-            suspect.append(u["id"])
-    sus = set(suspect)
+                             "sharp": rep.get("sharp", 0), "_c": c}
 
     sections = []
-    if suspect:
-        sections.append({"kind": "suspect", "title": "盤色和品項對不上", "units": suspect})
-    free = [u for u in units.values() if not u["dish"] and u["id"] not in sus]
+    free = [u for u in units.values() if not u["dish"]]
     unnamed = [u for u in free if u["conf"] < low or not u["guess"]]
     if unnamed:
         k = max(1, min(60, round(len(unnamed) / 12)))
@@ -560,31 +506,13 @@ def build_view(idx: Index, cfg) -> dict:
         if E[i].get("sharp", 0) >= min_sharp:
             cnt_img[E[i]["dish"]] += 1
     menu_out = [{"id": d["id"], "name": d["name"], "count": cnt_img[d["id"]], "units": len(by_dish[d["id"]]),
-                 "low": cnt_img[d["id"]] < min_img, "color": dish_color.get(d["id"])} for d in menu["dishes"]]
+                 "low": cnt_img[d["id"]] < min_img} for d in menu["dishes"]]
     menu_out.sort(key=lambda m: m["name"])
-
-    # 盤色：已命名的顏色各幾盤；還沒命名的自動分群
-    col_cnt = Counter(c for c in ecolor if c)
-    colors = [{"id": c["id"], "name": c["name"], "lab": c["lab"], "count": col_cnt[c["id"]]} for c in menu["colors"]]
-    rest = [i for i, e in enumerate(E) if e.get("lab") and not ecolor[i]]
-    color_groups = []
-    if len(rest) >= 5:
-        L = np.array([E[i]["lab"] for i in rest], np.float32) * np.array([np.sqrt(0.5), 1, 1], np.float32)
-        lab = cluster(L, min(12, max(1, len(rest) // 10)))
-        cg = defaultdict(list)
-        for i, l in zip(rest, lab):
-            cg[l].append(i)
-        for l, ii in sorted(cg.items(), key=lambda kv: -len(kv[1])):
-            if len(ii) < 5:
-                continue
-            med = np.median(np.array([E[i]["lab"] for i in ii]), 0).tolist()
-            color_groups.append({"lab": [round(v, 1) for v in med], "count": len(ii),
-                                 "samples": [E[i]["geo"] for i in ii[:: max(1, len(ii) // 12)][:12]]})
 
     for u in units.values():
         u.pop("_c", None)
-    todo = sum(1 for s in sections if s["kind"] in ("suspect", "unnamed", "unsure") for _ in s["units"])
-    return {"thr": round(thr, 3), "cover": cover, "minSharp": min_sharp, "minImages": min_img, "menu": menu_out, "colors": colors, "colorGroups": color_groups,
+    todo = sum(1 for s in sections if s["kind"] in ("unnamed", "unsure") for _ in s["units"])
+    return {"thr": round(thr, 3), "cover": cover, "minSharp": min_sharp, "minImages": min_img, "menu": menu_out,
             "units": units, "sections": sections, "byDish": by_dish,
             "counts": {"todo": todo, "unnamed_groups": sum(1 for s in sections if s["kind"] == "unnamed"),
                        "named": len(menu["dishes"]), "plates": len(E), "confirmed": len(gi)}}
