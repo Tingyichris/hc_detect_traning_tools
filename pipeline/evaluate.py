@@ -20,6 +20,7 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import yaml
 from ultralytics import YOLO
 
 from maskutil import iou
@@ -30,7 +31,11 @@ def boundary(m, d):
 
 
 def load_val(dataset_zip):
+    """只比盤子：資料集有「菜」類別時，菜的標註不算進來。"""
     z = zipfile.ZipFile(dataset_zip)
+    names = yaml.safe_load(z.read("data.yaml")).get("names", {0: "plate"})
+    names = dict(enumerate(names)) if isinstance(names, list) else {int(k): v for k, v in names.items()}
+    plate_ids = {str(k) for k, v in names.items() if v == "plate"} or {"0"}
     for n in sorted(z.namelist()):
         if not n.startswith("images/val/"):
             continue
@@ -38,6 +43,8 @@ def load_val(dataset_zip):
         h, w = img.shape[:2]
         gts = []
         for line in z.read(f"labels/val/{Path(n).stem}.txt").decode().splitlines():
+            if line.split()[0] not in plate_ids:
+                continue
             v = np.array(line.split()[1:], float).reshape(-1, 2) * [w, h]
             m = np.zeros((h, w), np.uint8)
             cv2.fillPoly(m, [v.round().astype(np.int32)], 1)
@@ -53,7 +60,10 @@ def evaluate(model_path, dataset_zip, imgsz, retina):
         r = model.predict(img, imgsz=imgsz, conf=0.25, retina_masks=retina, verbose=False, device="cpu")[0]
         preds = []
         if r.masks is not None:
+            cls = r.boxes.cls.cpu().numpy().astype(int) if r.boxes is not None else [0] * len(r.masks)
             for k in range(len(r.masks)):
+                if r.names.get(int(cls[k]), "plate") != "plate":     # 模型有「菜」類別時，只比盤子
+                    continue
                 pm = r.masks.data[k].cpu().numpy() > 0.5
                 if pm.shape != (h, w):
                     pm = cv2.resize(pm.astype(np.uint8), (w, h), interpolation=cv2.INTER_NEAREST) > 0

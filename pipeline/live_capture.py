@@ -33,7 +33,8 @@ import numpy as np
 from ultralytics import YOLO
 
 from common import (REASON_TEXT, Roi, box_iou, class_roles, dhash, draw_shapes, enhance, hamming, load_config, make_labelme,
-                    plate_geometry, put_text, touches_border, write_json)
+                    plate_geometry, put_text, touches_border, write_json, enabled_classes)
+from foodinfer import infer_image
 from notify import toast
 from refine import plate_like, refine_all, refine_plate
 from review_report import build_report
@@ -311,7 +312,10 @@ def main():
             if is_file:
                 meta.update(video=str(args.source), video_frame=vframe, video_time=round(vtime, 3))
             sp, sm = propose_missing(frame, plates, missing, cfg) if missing else (plates, missing)
-            write_json(sdir / bucket / f"{stem}.json", make_labelme(f"{stem}.jpg", h, w, sp, sm, meta))
+            lm = make_labelme(f"{stem}.jpg", h, w, sp, sm, meta)
+            if "food" in enabled_classes(cfg):   # 已升級加入菜：和舊資料一樣，從盤子推算出菜（高出盤緣的也算）
+                infer_image(lm, frame, class_roles(cfg), cfg["food_hull_ratio"])
+            write_json(sdir / bucket / f"{stem}.json", lm)
             last_save[bucket], last_hash = now, dhash(frame)
             saved[bucket] += 1
             if bucket == "confident":

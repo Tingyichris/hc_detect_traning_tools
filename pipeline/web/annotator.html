@@ -109,6 +109,7 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
         <option value="review">待審查（review）</option>
         <option value="confident">高信心（confident）</option>
         <option value="empty">沒有盤子（empty）</option>
+        <option value="food">檢查推算的菜</option>
       </select>
       <div class="tabs" id="tabs"></div>
     </div>
@@ -325,11 +326,13 @@ async function openItem(k) {
   if (k < 0 || k >= view_items.length) return;
   cur = k;
   const it = view_items[k];
-  const r = await api(`/api/item?id=${encodeURIComponent(it.id)}`);
+  const r = await api(`/api/item?id=${encodeURIComponent(it.id)}&bucket=${bucket}`);
   data = r.data; shapes = data.shapes || []; undoS = []; redoS = []; dirty = false; drawPts = [];
   sel = shapes.findIndex(s => s.label === "_check");     // 有紅色 ? 框就先選起來，右邊直接出現處理按鈕
+  if (bucket === "food" && sel < 0)                        // 檢查菜：先選起第一塊可疑的菜
+    sel = shapes.findIndex(s => s.flags && s.flags.auto_food && !s.flags.checked && (s.flags.suspect || []).length);
   imgReady = false;
-  img.onload = () => { imgReady = true; fit(); renderAll(); };
+  img.onload = () => { imgReady = true; fit(); if (bucket === "food" && sel >= 0) focusGroup(sel); renderAll(); };
   img.src = `/img?id=${encodeURIComponent(it.id)}&t=${Date.now()}`;
   renderAll();
 }
@@ -340,7 +343,7 @@ async function save(flags) {
   const it = view_items[cur];
   const clean = shapes.map(s => { const o = {}; for (const k in s) if (!k.startsWith("_")) o[k] = s[k]; return o; });
   busy("儲存中…");
-  const r = await api("/api/save", {id: it.id, shapes: clean, flags: flags || {}});
+  const r = await api("/api/save", {id: it.id, shapes: clean, flags: flags || {}, bucket});
   busy("");
   if (!r.ok) { toast("存檔失敗：" + r.msg, 4000); return false; }
   dirty = false;
@@ -353,7 +356,7 @@ async function save(flags) {
 async function confirmIt() {
   if (cur < 0) return;
   if (shapes.some(s => s.label === "_check")) { sel = shapes.findIndex(s => s.label === "_check"); renderPanels(); render(); toast("還有紅色 ? 框：按 Enter 轉成盤子，或在右邊選「這裡沒有盤子」", 3500); return; }
-  if (await save({reviewed: true, discard: false})) { applyFilterKeep(); next(); }
+  if (await save(bucket === "food" ? {food_checked: true} : {reviewed: true, discard: false})) { applyFilterKeep(); next(); }
 }
 async function discardIt() {
   if (cur < 0) return;
@@ -373,6 +376,17 @@ function resize() {
   dpr = window.devicePixelRatio || 1; cw = r.width; ch = r.height;
   cv.width = off.width = Math.round(cw * dpr); cv.height = off.height = Math.round(ch * dpr);
   render();
+}
+function focusGroup(i) {     // 放大到這一盤（檢查菜時，可疑的菜常常很小）
+  const g = shapes[i].group_id, pts = [];
+  shapes.forEach(s => { if (s === shapes[i] || (g != null && s.group_id === g)) pts.push(...s.points); });
+  if (!pts.length) return;
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const bw = (x1 - x0) * 1.8 + 40, bh = (y1 - y0) * 1.8 + 40;
+  const s = Math.min(cw / bw, (ch - 34) / bh, V.s * 4);
+  if (s <= V.s) return;
+  V = {s, x: cw / 2 - (x0 + x1) / 2 * s, y: (ch - 34) / 2 - (y0 + y1) / 2 * s};
 }
 function fit() {
   if (!imgReady) return;
@@ -763,7 +777,7 @@ $("#op").oninput = e => { opacity = e.target.value / 100; render(); };
 $("#br").oninput = e => { brushR = +e.target.value; $("#brv").textContent = brushR; renderPanels(); };
 $("#showBox").onchange = e => { showBox = e.target.checked; render(); };
 $("#bucket").value = bucket;
-$("#bucket").onchange = async e => { if (dirty) await save(); bucket = e.target.value; filter = bucket === "review" ? "todo" : "all"; loadList(); };
+$("#bucket").onchange = async e => { if (dirty) await save(); bucket = e.target.value; filter = (bucket === "review" || bucket === "food") ? "todo" : "all"; loadList(); };
 $("#tabs").onclick = async e => { const f = e.target.dataset.f; if (!f) return; if (dirty) await save(); filter = f; applyFilter(); if (view_items.length) openItem(0); else { cur = -1; data = null; shapes = []; imgReady = false; renderAll(); } };
 $("#list").onclick = e => { const it = e.target.closest(".it"); if (it) openItem(+it.dataset.k); };
 $("#objs").onclick = e => {
@@ -798,7 +812,7 @@ setInterval(() => fetch("/api/ping").then(() => { pingFail = 0; }).catch(() => {
   }
 }), 5000);
 
-if (bucket !== "review" || qs.get("item")) filter = "all";
+if ((bucket !== "review" && bucket !== "food") || qs.get("item")) filter = "all";
 resize();
 loadClasses();
 loadList(qs.get("item"));

@@ -169,6 +169,14 @@ class App(tk.Tk):
         body = tk.Frame(self, bg=BG)
         body.pack(fill="x", padx=28)
 
+        from upgrade_food import is_done
+        self.upgraded = is_done(load_config(CFG_PATH))
+        if not self.upgraded:
+            a, l = self._row(body, "★", "升級：加入「菜」（只做一次）",
+                             "把原本的 COCO 轉進來、從盤子推算出每盤上的菜、打開「菜」的開關。約 10 分鐘，中斷了可以再按一次接著做。")
+            self._add(a, "開始升級", self.run_upgrade, kind="primary", side="right")
+            self.upgrade_row = a.master.master
+
         a, l = self._row(body, "1", "輸送帶範圍", "已套用 plate_detect 的 ROI 與亮度／對比。鏡頭移動過才需要重畫。")
         self._add(a, "重畫", lambda: self.run("重畫 ROI", ["make_roi.py", "--source", self.cam]), side="right")
         self._add(a, "預覽", lambda: self.run("預覽處理後畫面", ["make_roi.py", "--show", "--source", self.cam]),
@@ -190,6 +198,9 @@ class App(tk.Tk):
                                     kind="primary", side="right")
         self._add(l, "抽查高信心", lambda: self.run("標註工具（高信心）", ["label_server.py", "--bucket", "confident"]),
                   kind="link")
+        self.review_links = l
+        if self.upgraded:
+            self._add_food_link()
         self._add(l, "審查報告", lambda: self.run("審查報告", ["review_report.py"]), kind="link")
         self._add(l, "舊版工具", lambda: self.run("審查標註（舊版）", ["review_tool.py"]), kind="link")
 
@@ -197,12 +208,13 @@ class App(tk.Tk):
         self._add(a, "建立", lambda: self.run("建立資料集", ["build_dataset.py"]), side="right")
         self._add(l, "開啟資料夾", lambda: self.open_path(self.cfg["releases_dir"]), kind="link", task=False)
 
-        a, l = self._row(body, "6", "訓練", "在 Colab 執行 notebook，完成後把 best.pt 下載回來")
+        a, l = self._row(body, "6", "訓練", "在 Colab 執行 notebook，best.pt 會自動存到 Google Drive，不用下載")
         self._add(l, "notebook 位置", lambda: self.open_path(ROOT), kind="link", task=False)
         self._add(l, "Google Drive", self.open_drive, kind="link", task=False)
 
         a, l = self._row(body, "7", "換版", "新模型在固定驗證集上比較好才換上，舊的自動備份")
-        self._add(a, "選擇 best.pt", self.run_promote, side="right")
+        self._add(a, "換上最新模型", lambda: self.run("比較並換版", ["promote.py"]), side="right")
+        self._add(l, "自己選檔案", self.run_promote, kind="link")
         self._add(l, "只評估", self.run_evaluate, kind="link")
         self._add(l, "模型資料夾", lambda: self.open_path(ROOT / "models"), kind="link", task=False)
         self._add(l, "錄影資料夾", lambda: self.open_path(self.cfg["sessions_dir"]), kind="link", task=False)
@@ -428,9 +440,38 @@ class App(tk.Tk):
             pass
         self.after(100, self._drain)
 
+    def _add_food_link(self):
+        self._add(self.review_links, "檢查推算的菜",
+                  lambda: self.run("標註工具（檢查菜）", ["label_server.py", "--bucket", "food"]), kind="link")
+
+    def run_upgrade(self):
+        if messagebox.askyesno("升級：加入菜",
+                               "會做這些事（開始前會先備份所有標註檔）：\n"
+                               "1. 把原本的 COCO 轉成一個「coco」錄影場次，保留 train／val／test\n"
+                               "2. 從挖掉菜的盤子，推算出每盤上的菜\n"
+                               "3. 打開「菜」的開關（之後建立的資料集會有 盤子＋菜 兩類）\n\n"
+                               "大約 10 分鐘。要開始嗎？"):
+            self.run("升級：加入菜", ["upgrade_food.py"])
+
     def _after_task(self, ok):
         if ok and self.task_name == "建立資料集":
             self.show_dataset_summary()
+        if ok and self.task_name == "升級：加入菜":
+            from upgrade_food import is_done, state_path
+            cfg = load_config(CFG_PATH)
+            if is_done(cfg) and not self.upgraded:
+                self.upgraded = True
+                getattr(self, "upgrade_row", None) and self.upgrade_row.destroy()
+                self._add_food_link()
+                st = read_json(state_path(cfg))
+                n = st.get("suspect", 0) + st.get("suspect_missing", 0)
+                if messagebox.askyesno("升級完成",
+                                       f"推算出 {st.get('food', 0)} 塊菜，其中要你看一下的有 {n} 塊"
+                                       "（可疑的，加上 val／test 評分用的）。\n\n"
+                                       "對的按空白鍵，錯的修改或刪掉；可以分幾次做，沒做完也不擋訓練。\n"
+                                       "之後從「審查標註 → 檢查推算的菜」繼續。\n\n要現在開始檢查嗎？"):
+                    self.after(300, lambda: self.run("標註工具（檢查菜）", ["label_server.py", "--bucket", "food"]))
+                return
         then, self._pending_then = getattr(self, "_pending_then", None), None
         if then:
             return self.after(300, then)

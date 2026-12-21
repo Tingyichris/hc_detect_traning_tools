@@ -15,3 +15,6 @@ __pycache__/
 *.json.bak
 config/roi_mask.png
 config/*_preview.jpg
+
+# ---- 本機狀態 ----
+models/promote_log.json

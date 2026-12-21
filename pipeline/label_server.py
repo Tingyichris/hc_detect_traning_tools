@@ -21,6 +21,7 @@ import numpy as np
 
 from common import (PIPELINE_DIR, REASON_PRIORITY, REASON_TEXT, add_class, class_list, class_roles, load_config,
                     plate_geometry, read_json, write_json)
+from foodinfer import SUSPECT_TEXT
 from refine import plate_like, refine_plate
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -39,9 +40,28 @@ def role(label) -> str | None:
     return "check" if label == "_check" else class_roles(State.cfg).get(label)
 
 
-def item_info(jp: Path) -> dict:
+def food_todo(d: dict) -> list[str]:
+    """這張圖還要人看的「推算的菜」原因（可疑的、評分用的；確認過的不算）"""
+    why = []
+    for s in d.get("shapes", []):
+        fl = s.get("flags") or {}
+        if fl.get("auto_food") and not fl.get("checked"):
+            why += fl.get("suspect") or []
+        why += fl.get("food_suspect") or []
+    return list(dict.fromkeys(why))
+
+
+def item_info(jp: Path, bucket: str | None = None) -> dict:
     d = read_json(jp)
     f = d.get("flags", {})
+    if bucket == "food":                    # 檢查推算的菜（升級加入菜之後，只做一次）
+        why = food_todo(d)
+        status = "discard" if f.get("discard") else ("todo" if why else "done")
+        return {"id": jp.relative_to(State.root).as_posix(), "session": jp.parent.parent.name,
+                "bucket": jp.parent.name, "name": jp.stem, "status": status,
+                "reasons": [SUSPECT_TEXT.get(r, r) for r in why],
+                "priority": 2 if [r for r in why if r != "eval"] else 1,
+                "plates": sum(1 for s in d.get("shapes", []) if role(s.get("label")) == "plate")}
     has_check = any(s.get("label") == "_check" for s in d.get("shapes", []))
     reasons = d.get("meta", {}).get("reasons", [])
     if f.get("discard"):
@@ -57,11 +77,19 @@ def item_info(jp: Path) -> dict:
             "plates": sum(1 for s in d.get("shapes", []) if role(s.get("label")) == "plate")}
 
 
+def has_auto_food(jp: Path) -> bool:
+    t = jp.read_text(encoding="utf-8")
+    return '"auto_food"' in t or '"food_suspect"' in t
+
+
 def list_items(bucket: str):
     out = []
-    for jp in State.root.glob(f"*/{bucket}/*.json"):
+    pat = "*/*/*.json" if bucket == "food" else f"*/{bucket}/*.json"
+    for jp in State.root.glob(pat):
         try:
-            out.append(item_info(jp))
+            if bucket == "food" and not has_auto_food(jp):
+                continue
+            out.append(item_info(jp, bucket))
         except Exception:
             continue
     # 待審優先、再依優先度、錄影、檔名
@@ -171,6 +199,13 @@ def api_save(req):
     for k in ("reviewed", "discard"):
         if k in req.get("flags", {}):
             flags[k] = bool(req["flags"][k])
+    rf = req.get("flags", {})
+    if rf.get("food_checked") or (rf.get("reviewed") and not rf.get("discard")):
+        for s in d["shapes"]:                       # 人看過了：推算的菜算確認過
+            fl = s.get("flags") or {}
+            if fl.get("auto_food"):
+                fl["checked"] = True
+            fl.pop("food_suspect", None)
     if flags.get("reviewed") and not flags.get("discard"):
         for s in d["shapes"]:
             desc = str(s.get("description", ""))
@@ -178,7 +213,7 @@ def api_save(req):
                 s["description"] = "已人工確認：" + desc.lstrip("⚠ ")
     d["imageData"] = None
     write_json(jp, d)
-    return {"ok": True, "item": item_info(jp)}
+    return {"ok": True, "item": item_info(jp, req.get("bucket"))}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -208,7 +243,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"items": list_items(q.get("bucket", "review"))})
             if u.path == "/api/item":
                 jp = safe_path(q["id"])
-                return self._json({"data": read_json(jp), "item": item_info(jp)})
+                return self._json({"data": read_json(jp), "item": item_info(jp, q.get("bucket"))})
             if u.path == "/img":
                 return self._send(200, safe_path(q["id"]).with_suffix(".jpg").read_bytes(), "image/jpeg")
             if u.path == "/api/ping":
@@ -248,7 +283,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--config")
     ap.add_argument("--port", type=int, default=0, help="0 = 自動找空的 port")
-    ap.add_argument("--bucket", default="review", choices=["review", "confident", "empty"])
+    ap.add_argument("--bucket", default="review", choices=["review", "confident", "empty", "food"])
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--idle", type=int, default=30, help="瀏覽器關掉幾秒後自動結束")
     args = ap.parse_args()

@@ -12,7 +12,7 @@ retina_masks: true       # 用原圖解析度輸出遮罩，邊緣較精準（�
 # 新類別可以在標註工具按「＋」新增，會自動加在這裡
 classes:
   plate: {id: 0, enabled: true, name: 盤子, role: plate}
-  food:  {id: 1, enabled: false, name: 菜, role: food}   # 菜品開關：改 true 後，建資料集會多輸出 food 類別
+  food:  {id: 1, enabled: true, name: 菜, role: food}   # 菜品開關：改 true 後，建資料集會多輸出 food 類別
 
 # ---------- 鏡頭 ----------
 camera: 1                # 鏡頭編號（0 = 第一支，1 = 第二支／USB 鏡頭）
@@ -71,6 +71,12 @@ open_report_on_exit: true
 base_coco: D:/AI_train/coco-segmentation.zip   # 原始人工標註（含固定驗證集）
 include_confident: true  # 高信心自動標註是否直接加入訓練
 drive_dir: "G:/我的雲端硬碟/hc_訓練/dataset"            # Google Drive 同步資料夾，例如 G:/我的雲端硬碟/AI_train；留空 = 不複製
+weights_dir: "G:/我的雲端硬碟/hc_訓練/weights"          # Colab 存模型的地方；換版時自動抓這裡最新的 best.pt（留空 = drive_dir 旁邊的 weights）
+
+# ---------- 正式系統 ----------
+# 換上有「菜」類別的新模型時，自動把正式系統設成只收盤子（INFERENCE_TARGET_CLASS = "plate"），原檔會備份
+# 留空 = 不自動改，只提醒。自己改：打開這個檔案，INFERENCE_TARGET_CLASS 設 "plate"（只收盤子）或 ""（全部類別）
+production_constants: D:/AI/plate_detect/plate_detector/constants.py
 
 # ---------- 路徑 ----------
 sessions_dir: D:/AI_train/work/sessions

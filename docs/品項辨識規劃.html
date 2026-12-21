@@ -1,0 +1,536 @@
+<!DOCTYPE html><html lang='zh-Hant'><head><meta charset='utf-8'><title>品項辨識規劃</title><style>body{font-family:'Microsoft JhengHei','Segoe UI',sans-serif;max-width:900px;margin:32px auto;padding:0 20px;line-height:1.7;color:#222}
+h1{font-size:26px;border-bottom:2px solid #ddd;padding-bottom:8px}h2{font-size:21px;margin-top:36px;border-bottom:1px solid #eee;padding-bottom:4px}h3{font-size:17px;margin-top:24px}
+table{border-collapse:collapse;margin:12px 0;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f3f4f6}
+code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:90%}pre{background:#f3f4f6;padding:10px 14px;border-radius:6px;overflow-x:auto}pre code{padding:0}
+img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body><h1>品項辨識規劃：盤子、菜、品項</h1>
+<p>更新日期：2026-12-21（第二次檢查）　狀態：規劃中，尚未改程式</p>
+<h2>一句話</h2>
+<p><strong>每天的流程不變</strong>：錄影 → 審查 → 建立資料集 → Colab → 換模型。</p>
+<p>只多一件事：審查時，對系統「不確定」的那幾盤，確認一下是什麼菜。其他新增的東西，不是只做一次，就是程式自動做。</p>
+<hr />
+<h2>〇、已決定的事（2026-12-21）</h2>
+<table>
+<thead>
+<tr>
+<th>問題</th>
+<th>決定</th>
+<th>對規劃的影響</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 貫和 2 貫算不同品項嗎</td>
+<td><strong>不同</strong></td>
+<td>品項名稱包含貫數，例如「鮭魚握（1 貫）」「鮭魚握（2 貫）」。品項頁會顯示這盤推算出幾塊菜，幫你分辨</td>
+</tr>
+<tr>
+<td>盤子顏色代表價格嗎</td>
+<td><strong>是</strong></td>
+<td>盤子多一個「盤色」屬性：程式依顏色自動分群，你替每種顏色取名一次（例如「綠盤 40 元」）。之後用來交叉檢查：品項和盤色對不上的，優先給你看</td>
+</tr>
+<tr>
+<td>有現成菜單嗎</td>
+<td><strong>沒有</strong></td>
+<td>邊命名邊建立菜單。第一次命名時直接輸入新菜名，自動加進菜單；之後就從菜單挑</td>
+</tr>
+<tr>
+<td>正式系統的類別設定</td>
+<td><strong>換模型時順便改，並保留自己改的方法</strong></td>
+<td>換版程式自動把 <code>INFERENCE_TARGET_CLASS</code> 設成 <code>"plate"</code>（先備份原檔）；<code>config.yaml</code> 的 <code>production_constants</code> 留空就只提醒。手動改法寫在使用教學</td>
+</tr>
+</tbody>
+</table>
+<h2>進度</h2>
+<table>
+<thead>
+<tr>
+<th>步驟</th>
+<th>狀態</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 升級按鈕：COCO 轉成場次（保留切分）、推算菜、可疑分數、打開 <code>food</code>、可中斷重跑</td>
+<td><strong>完成</strong>（2026-12-21）。用你資料的複本測過：推算出 2881 塊菜，可疑 135 塊，加上 val／test 評分用的共約 700 塊要看。盤子標註和 v005 完全相同</td>
+</tr>
+<tr>
+<td>1′. 檢查推算的菜（標註工具「檢查推算的菜」）</td>
+<td><strong>完成</strong>：只列要看的、自動放大到那一盤、空白鍵確認</td>
+</tr>
+<tr>
+<td>1″. 換版時保護正式系統</td>
+<td><strong>完成</strong>；評估程式改成只比盤子（有菜類別的資料集也能正確比較）</td>
+</tr>
+<tr>
+<td>2. 品項頁（分群、命名、盤色）</td>
+<td>下一步</td>
+</tr>
+<tr>
+<td>3～6</td>
+<td>未開始</td>
+</tr>
+</tbody>
+</table>
+<h2>一、上一版規劃的檢查結果</h2>
+<p>重新檢查後，發現以下問題，都已在本規劃中修正。</p>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>問題</th>
+<th>會造成什麼</th>
+<th>修正</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>品項掛在「每一塊菜」上</td>
+<td>一盤兩貫鮭魚要標兩次；兩塊菜被切成一大一小時，品項會對不起來</td>
+<td><strong>品項掛在盤子上</strong>，一盤一個品項（例如「鮭魚握壽司（2 貫）」）。菜的形狀只負責「範圍」</td>
+</tr>
+<tr>
+<td>2</td>
+<td>舊資料的菜要全部掃一遍</td>
+<td>約 2400 盤，太累</td>
+<td>程式先替每塊推算出來的菜打「可疑分數」，<strong>只給你看可疑的</strong>，其他整批通過</td>
+</tr>
+<tr>
+<td>3</td>
+<td>軌道上同一盤會被拍很多次</td>
+<td>分群時一群裡全是同一盤，命名時要重複點</td>
+<td>同一段錄影裡長得幾乎一樣的盤，<strong>合成一張代表圖</strong>；命名一次，整組套用</td>
+</tr>
+<tr>
+<td>4</td>
+<td>品項的訓練／驗證集隨機分</td>
+<td>同一盤同時出現在訓練和驗證，分數看起來很高，其實是作弊</td>
+<td><strong>依錄影場次分</strong>：整段錄影只進 train 或只進 val</td>
+</tr>
+<tr>
+<td>5</td>
+<td>沒命名的菜會不會擋住建立資料集</td>
+<td>流程被卡住</td>
+<td><strong>不擋</strong>。盤子和菜照常進 YOLO 訓練；沒命名的只是不進品項訓練</td>
+</tr>
+<tr>
+<td>6</td>
+<td>菜名手打</td>
+<td>「鮭魚」「鮭魚握」「鮭魚 」變成三種菜</td>
+<td>菜名從<strong>菜單清單</strong>挑，可以搜尋；新菜加進清單一次就好；改名時所有已標的一起改</td>
+</tr>
+<tr>
+<td>7</td>
+<td>打開 <code>food</code> 後類別編號會變</td>
+<td>舊模型、舊設定讀錯類別</td>
+<td>盤子固定是 0、菜固定是 1，不會變動</td>
+</tr>
+<tr>
+<td>8</td>
+<td>模糊的圖拿去訓練品項</td>
+<td>品項模型學到模糊特徵</td>
+<td>每塊菜算清晰度；太糊的<strong>還是給 YOLO 用</strong>（學切盤子不怕糊），但<strong>不給品項用</strong>。門檻可以在設定裡調</td>
+</tr>
+<tr>
+<td>9</td>
+<td>舊 COCO 的盤子不一定都有挖掉菜</td>
+<td>推算不出菜，或推算錯</td>
+<td>匯入時先自動抽查。推算失敗的盤子列進「可疑」，不會默默放進去</td>
+</tr>
+<tr>
+<td>10</td>
+<td>大量批次操作按錯</td>
+<td>一次改錯幾十張</td>
+<td>所有批次操作都能<strong>復原（Ctrl+Z）</strong>；改之前自動備份標註檔</td>
+</tr>
+</tbody>
+</table>
+<h3>第二次檢查（2026-12-21）新發現</h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>問題</th>
+<th>會造成什麼</th>
+<th>修正</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>11</td>
+<td><strong>正式系統（<code>D:\AI\plate_detect</code>）會把「菜」當成盤子</strong></td>
+<td>它的 <code>INFERENCE_TARGET_CLASS</code> 目前是空的，代表模型輸出的<strong>所有類別都當盤子處理</strong>。換上「盤子＋菜」的新模型後，每塊菜都會被算成一個盤子</td>
+<td>換新模型到正式系統之前，先把 <code>plate_detector/constants.py</code> 的 <code>INFERENCE_TARGET_CLASS</code> 設成 <code>"plate"</code>。「換新模型」時程式會檢查並提醒</td>
+</tr>
+<tr>
+<td>12</td>
+<td>舊 COCO 轉成場次後，會全部變成 train</td>
+<td>現在新錄影的資料一律進 train。如果 COCO 也照這樣，原本固定的 val 449 張、test 223 張就不見了，新舊模型的成績沒辦法比</td>
+<td>COCO 轉進來時<strong>保留原本的 train／val／test</strong>，建立資料集時照舊分</td>
+</tr>
+<tr>
+<td>13</td>
+<td>品項「依錄影場次分 train／val」不實際</td>
+<td>目前只有 3 段錄影，很多菜只出現在其中一段，切下去 val 會缺菜</td>
+<td>改成：<strong>錄影累積到 4 段以上</strong>才依場次分；在那之前，用時間切段（每段幾分鐘），並在摘要註明「品項驗證分數可能偏樂觀」</td>
+</tr>
+<tr>
+<td>14</td>
+<td>val／test 的菜如果是推算的，成績不準</td>
+<td>用沒人看過的標註來評分</td>
+<td>升級時，COCO 的 val、test 裡推算出的菜<strong>一律列入要你檢查</strong>，不只看可疑的。約 670 張，可以分幾次做</td>
+</tr>
+<tr>
+<td>15</td>
+<td>品項信心門檻 0.8 沒有意義</td>
+<td>圖庫比對算出的是「相似度」，不是機率，0.8 可能太嚴或太鬆</td>
+<td>不讓你猜數字：程式用你已命名的資料自動找門檻，目標是「自動收的品項錯誤率低於 2%」，設定裡顯示目前門檻</td>
+</tr>
+<tr>
+<td>16</td>
+<td>Colab 多一段訓練，斷線風險更高</td>
+<td>今天就發生了：斷線後跳過一格，續訓失敗</td>
+<td>品項訓練放在獨立的一節，只要幾分鐘，斷了重跑就好。續訓那格會<strong>自己檢查資料在不在</strong>，缺什麼直接用中文說</td>
+</tr>
+<tr>
+<td>17</td>
+<td>有菜的盤子被判成空盤，或反過來</td>
+<td>之前分群實驗抓到約 30 盤空盤被標成有菜</td>
+<td>升級時推算不出菜的「有菜」盤，列進可疑清單，讓你決定是空盤還是要補畫</td>
+</tr>
+<tr>
+<td>18</td>
+<td>組合盤（例如蝦＋軍艦同一盤）</td>
+<td>分不清是一個品項還是兩個</td>
+<td>照第 1 點，一盤一個品項：「蝦＋軍艦組合」就是一個品項</td>
+</tr>
+<tr>
+<td>19</td>
+<td>升級做到一半被關掉</td>
+<td>資料一半新、一半舊</td>
+<td>升級可以重新執行：已經做完的跳過，沒做完的接著做。開始前會先完整備份標註檔</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>二、核心設計</h2>
+<h3>1. 兩個模型，各做各的</h3>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>模型</th>
+<th>學什麼</th>
+<th>什麼時候訓練</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>第一段</td>
+<td>YOLO26n-seg（現在這個）</td>
+<td>只分兩類：<strong>盤子</strong>、<strong>菜</strong></td>
+<td>每次都訓練</td>
+</tr>
+<tr>
+<td>第二段</td>
+<td>品項辨識</td>
+<td>這盤上的菜是<strong>哪一道</strong></td>
+<td>一開始不用訓練，用圖庫比對；資料夠了才訓練</td>
+</tr>
+</tbody>
+</table>
+<p>使用時串起來：</p>
+<pre><code>畫面 → YOLO：找出盤子和菜 → 菜落在哪個盤子，就屬於那個盤子
+     → 把這盤的菜切下來 → 品項辨識 → 「鮭魚握壽司 92%」
+     → 信心低或沒看過 → 「不確定」，下次審查時問你
+</code></pre>
+<h3>2. 品項辨識：從不用訓練開始</h3>
+<ul>
+<li><strong>起步期，用圖庫比對</strong>：用通用視覺模型 DINOv2 算出每塊菜的特徵，跟你命名過的菜比，最像哪一道就是哪一道。新菜上架，命名幾張就能認，不用重訓。</li>
+<li><strong>資料夠了，訓練分類模型</strong>：每道菜都有 30 張以上（數字可在設定裡改）時，Colab 會自動多訓練一個 YOLO26n-cls 品項模型。它比較快也比較準，你不用另外決定。</li>
+</ul>
+<h3>3. 所有標註都只存在一個地方</h3>
+<ul>
+<li>盤子、菜、品項，全部存在每張圖原本的標註檔（json）。</li>
+<li>分群、圖庫、縮圖，都只是從標註檔算出來的「畫面」。隨時可以重算，不會蓋掉你標過的東西。</li>
+</ul>
+<h3>4. 只問不確定的</h3>
+<ul>
+<li>品項信心高的直接收，不打擾你。</li>
+<li>只有信心低、沒看過的菜，或跟常搞混的菜很像的，才出現在審查裡。</li>
+</ul>
+<hr />
+<h2>三、三種動作</h2>
+<h3>A. 只做一次（可疑清單約 30～60 分鐘；val／test 檢查另計，可分次）</h3>
+<p>主控台會出現一個 <strong>「升級：加入菜」</strong> 按鈕。做完之後按鈕會自動消失。</p>
+<table>
+<thead>
+<tr>
+<th>步驟</th>
+<th>誰做</th>
+<th>你要做的</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 把舊 COCO 轉進來（變成一個叫 <code>coco</code> 的錄影場次，<strong>保留原本的 train／val／test</strong>）</td>
+<td>程式</td>
+<td>按按鈕</td>
+</tr>
+<tr>
+<td>2. 所有新舊資料自動推算出「菜」的形狀</td>
+<td>程式</td>
+<td>等</td>
+</tr>
+<tr>
+<td>3. 打開 <code>food</code> 開關</td>
+<td>程式</td>
+<td>無</td>
+</tr>
+<tr>
+<td>4. 檢查可疑的菜：碎片、盤緣細條、推算失敗的</td>
+<td>你</td>
+<td>在「品項」頁看可疑清單：丟掉，或點進去修</td>
+</tr>
+<tr>
+<td>5. 檢查 val／test 的菜（評分用，必須正確）</td>
+<td>你</td>
+<td>約 670 張，可以分幾次做；沒做完不擋訓練，只是評分會註明「部分未檢查」</td>
+</tr>
+</tbody>
+</table>
+<p>完成後跳出摘要：例如「推算出 3300 塊菜，可疑 410 塊，請檢查」。</p>
+<h3>B. 起步期（大概 1～2 輪）</h3>
+<table>
+<thead>
+<tr>
+<th>步驟</th>
+<th>你要做的</th>
+<th>預估</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 第一次命名：一群一群取名字，混到的搬走</td>
+<td>在「品項」頁操作</td>
+<td>約 45 群，30～60 分鐘</td>
+</tr>
+<tr>
+<td>2. 第一次訓練「盤子＋菜」的 YOLO</td>
+<td>按「建立資料集」，跑 Colab（跟現在一樣）</td>
+<td>跟現在一樣</td>
+</tr>
+<tr>
+<td>3. 建立品項圖庫</td>
+<td>不用做，命名完就自動有</td>
+<td>0</td>
+</tr>
+</tbody>
+</table>
+<p>做完之後，錄影時的預標就會直接帶出：盤子輪廓、菜的輪廓、品項名稱和信心。</p>
+<h3>C. 日常循環（之後一直重複）</h3>
+<pre><code>錄影 → 審查 → 累積夠了按「建立資料集」 → Colab → 換新模型
+</code></pre>
+<table>
+<thead>
+<tr>
+<th>步驟</th>
+<th>跟現在比</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>錄影</td>
+<td>不變</td>
+</tr>
+<tr>
+<td>審查：盤子、菜的輪廓</td>
+<td>不變。紅色 <code>?</code> 框一樣只出現在不確定的地方</td>
+</tr>
+<tr>
+<td>審查：品項</td>
+<td><strong>新增</strong>。「品項」頁只列系統不確定的盤；按「對」，或挑正確的品項。新菜自動歸成新的一群，取一次名字</td>
+</tr>
+<tr>
+<td>建立資料集</td>
+<td>不變，摘要會多「每道菜幾張」和「哪些菜資料不夠」</td>
+</tr>
+<tr>
+<td>Colab</td>
+<td>不變，一樣按「全部執行」。會自動判斷要不要訓練品項模型</td>
+</tr>
+<tr>
+<td>換新模型</td>
+<td>不變，一次換兩個（YOLO 和品項）。第一次換成「盤子＋菜」模型時，會提醒你改正式系統的設定（見第 11 點）</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>四、「品項」頁的操作設計</h2>
+<p>在標註工具上方多一個分頁：<strong>標註｜品項</strong>。</p>
+<h3>畫面</h3>
+<pre><code>┌────────────────────────────────────────────────────────────┐
+│ 標註 │ 品項        待確認 38 · 未命名 12 群 · 已命名 41 道      │
+├──────────┬─────────────────────────────────────────────────┤
+│ 菜單      │  ▸ 未命名第 3 群（26 盤）        [取名字…] [都不是菜] │
+│ 🔍 搜尋    │  ▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢▢          │
+│ 鮭魚握 120 │                                                 │
+│ 鮪魚握  96 │  ▸ 系統猜「鮭魚握」，不確定（9 盤）   [全部對] [逐一看] │
+│ 玉子    44 │  ▢▢▢▢▢▢▢▢▢                                  │
+│ 甜蝦    12⚠│                                                 │
+│ ＋新菜     │                                                 │
+└──────────┴─────────────────────────────────────────────────┘
+</code></pre>
+<ul>
+<li><strong>排序</strong>：最需要你處理的放最上面，順序是可疑 → 未命名 → 不確定 → 已確認。</li>
+<li><strong>左側菜單</strong>：每道菜旁邊顯示張數；資料太少的標 ⚠，讓你知道要多錄哪些。</li>
+<li><strong>進度</strong>：上方一直顯示還剩多少要處理，處理完就顯示「都處理好了」。</li>
+</ul>
+<h3>操作</h3>
+<table>
+<thead>
+<tr>
+<th>想做的事</th>
+<th>怎麼做</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>整群取名字</td>
+<td>點 [取名字…] → 輸入幾個字自動搜尋菜單 → Enter</td>
+</tr>
+<tr>
+<td>群裡混了別的菜</td>
+<td>點選或拖曳框選幾張 → 按數字鍵 / 點左側菜名，搬到那道菜</td>
+</tr>
+<tr>
+<td>不是菜（碎片、盤緣）</td>
+<td>選起來 → 按 <code>X</code></td>
+</tr>
+<tr>
+<td>系統猜的都對</td>
+<td>[全部對] 或 <code>空白鍵</code></td>
+</tr>
+<tr>
+<td>看清楚一點</td>
+<td>滑鼠停在縮圖上放大；按住 <code>Alt</code> 看原圖中這盤的位置</td>
+</tr>
+<tr>
+<td>菜的輪廓切壞了</td>
+<td>雙擊縮圖 → 跳到「標註」頁的那張圖修 → 修完自動回來，縮圖更新</td>
+</tr>
+<tr>
+<td>按錯了</td>
+<td><code>Ctrl+Z</code>，批次操作也能復原</td>
+</tr>
+<tr>
+<td>菜名打錯、要改名</td>
+<td>左側菜單右鍵 → 改名。所有已標的一起改</td>
+</tr>
+<tr>
+<td>兩道其實是同一道</td>
+<td>左側菜單把一道拖到另一道上 → 合併</td>
+</tr>
+</tbody>
+</table>
+<h3>跟現在的標註工具一致</h3>
+<ul>
+<li>一樣自動存檔，關掉再開還在原處。</li>
+<li>配色一致：紅色代表要處理，灰色代表已完成。</li>
+<li>不需要另外開程式。主控台按「審查標註」就會打開，裡面切換分頁。</li>
+</ul>
+<hr />
+<h2>五、主控台的變化</h2>
+<p>只動兩個地方：</p>
+<ol>
+<li><strong>「升級：加入菜」</strong>：只做一次的按鈕，做完消失。</li>
+<li><strong>「審查標註」按鈕旁的提示</strong>：除了「待審 N 張」，多一個「品項待確認 N 盤」。</li>
+</ol>
+<p>設定頁多三個選項，都有預設值，可以不動：
+- 品項信心門檻：低於多少就問你，預設 0.8
+- 清晰度門檻：太糊的不給品項訓練
+- 訓練品項模型的最少張數：預設每道 30 張</p>
+<hr />
+<h2>六、資料與訓練</h2>
+<h3>資料集 zip 的內容</h3>
+<pre><code>dataset_v006.zip
+├ seg/        ← YOLO：盤子(0)、菜(1)，跟現在一樣的格式
+├ dish/       ← 品項：train/鮭魚握/*.jpg、val/鮭魚握/*.jpg …（依錄影場次分）
+├ menu.yaml   ← 菜單（代號、中文名）
+└ 資料集說明.txt  ← 多出「每道菜幾張」「哪些菜不足 30 張」
+</code></pre>
+<h3>Colab</h3>
+<ul>
+<li>notebook 一樣按「全部執行」。</li>
+<li>第一段一定訓練 YOLO（盤子＋菜）。</li>
+<li>第二段：如果每道菜都有足夠的資料，自動訓練品項模型；不夠就跳過，印出「先用圖庫比對，還差哪幾道」。</li>
+<li>輸出到同一個結果資料夾：<code>best.pt</code>（YOLO）、<code>dish_best.pt</code>（品項，有訓練才有）。</li>
+</ul>
+<h3>換新模型</h3>
+<ul>
+<li>「換新模型」一次換兩個檔案，舊的一樣備份到 <code>models/history/</code>。</li>
+<li>沒有 <code>dish_best.pt</code> 時，自動用圖庫比對。</li>
+</ul>
+<hr />
+<h2>七、風險與對策</h2>
+<table>
+<thead>
+<tr>
+<th>風險</th>
+<th>對策</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>推算的菜不完整（菜超出盤緣的部分被切掉）</td>
+<td>只是起步用。打開 <code>food</code> 重訓後，模型會直接切菜，之後不再靠推算</td>
+</tr>
+<tr>
+<td>長得很像的菜（鮭魚／炙燒鮭魚）</td>
+<td>系統記錄最常搞混的組合，這些優先問你，摘要也會提醒多錄</td>
+</tr>
+<tr>
+<td>新菜上架</td>
+<td>沒看過的會被判成「不確定」，自動歸成新的一群，你取一次名字就好</td>
+</tr>
+<tr>
+<td>某些菜特別多、某些很少</td>
+<td>每道菜的訓練張數設上限，少的會在摘要和菜單上提醒</td>
+</tr>
+<tr>
+<td>標錯</td>
+<td>有復原、有自動備份；改名、合併會一起修正所有已標的資料</td>
+</tr>
+<tr>
+<td>授權</td>
+<td>Ultralytics（YOLO）是 AGPL-3.0。商業使用前要確認授權方式（之前已提醒，尚未處理）</td>
+</tr>
+<tr>
+<td>正式系統把菜當盤子</td>
+<td>見第 11 點：先設定 <code>INFERENCE_TARGET_CLASS = "plate"</code>，再換模型</td>
+</tr>
+<tr>
+<td>正式系統要不要也辨識品項</td>
+<td>這份規劃只做到「訓練工具」。正式系統要接品項辨識，另外規劃（要看那台電腦的速度）</td>
+</tr>
+</tbody>
+</table>
+<hr />
+<h2>八、開發順序</h2>
+<p>每一步做完都會先用你現有的資料測試，確認沒問題才進下一步。</p>
+<ol>
+<li><strong>升級按鈕</strong>：COCO 轉成場次（保留切分）、推算菜、可疑分數、打開 <code>food</code>，可中斷重跑。</li>
+<li><strong>品項頁（基本）</strong>：分群、取名字、搬移、丟棄、復原、跳到標註頁修改。</li>
+<li><strong>建立資料集</strong>：產生 <code>seg/</code> 和 <code>dish/</code>、依錄影場次切分、摘要加上品項統計。</li>
+<li><strong>Colab notebook</strong>：加上第二段品項訓練（自動判斷要不要訓練）；續訓格自己檢查資料。</li>
+<li><strong>預標接上品項</strong>：錄影預標時帶出品項和信心，只問不確定的；圖庫比對。</li>
+<li><strong>教學文件</strong>：更新「使用教學」。</li>
+</ol>
+<hr />
+<h2>九、需要你決定的事</h2>
+<ol>
+<li><strong>品項的單位</strong>：一盤一個品項，「2 貫鮭魚」和「1 貫鮭魚」算不同品項嗎？（建議：如果價格不同就分開）</li>
+<li><strong>盤子顏色</strong>：盤子顏色代表價格嗎？如果是，可以順便記下來。這比辨識菜容易很多，也可以拿來交叉檢查。</li>
+<li><strong>菜單</strong>：你有現成的菜單清單嗎（品名就好）？有的話可以先匯入，命名時直接挑；沒有的話就邊命名邊建立。</li>
+<li><strong>正式系統</strong>：之後換上「盤子＋菜」的模型時，可以由我順便改 <code>D:\AI\plate_detect</code> 的 <code>INFERENCE_TARGET_CLASS</code> 嗎？還是那邊由你們自己改？</li>
+</ol></body></html>

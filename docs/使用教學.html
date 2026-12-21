@@ -19,7 +19,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <li>4 審查標註：開始審查（按鈕上會顯示待審張數），以及抽查高信心、重看全部、審查報告</li>
 <li>5 建立資料集</li>
 <li>6 訓練：打開 notebook 和 Google Drive 資料夾（訓練本身在 Colab 跑）</li>
-<li>7 換版：選擇新的 best.pt 比較後換版，或只評估</li>
+<li>7 換版：按「換上最新模型」，自動抓 Drive 上最新的 best.pt 比較後換版；也可以「自己選檔案」或只評估</li>
 </ul>
 </li>
 <li><strong>設定</strong>：切圖間隔、曝光、亮度、對比、送審門檻、通知頻率、Google Drive 資料夾、高信心資料是否直接加入訓練、盤子精修開關。</li>
@@ -157,14 +157,15 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
     - <code>MASK_RATIO</code>：保持 2，遮罩邊緣會學得比較細。這一行不能刪，訓練那一格會用到。
     - <code>SAVE_DIR</code>：目前是 <code>/content/drive/MyDrive/hc_訓練/weights</code>，<code>EPOCHS</code> 是 300
 4. 選「執行階段 → 全部執行」。第 5 格會畫出幾張標註讓你確認，盤子應該是貼著盤緣的橢圓，而不是方框。
-5. 訓練完成後，<code>best.pt</code> 在 Drive 的 <code>hc_訓練/weights/yolo26n_seg_dataset_vNNN/weights/</code>，把它下載回電腦，然後照下一節「評估與換版」的步驟換上。</p>
+5. 訓練完成後，<code>best.pt</code> 在 Drive 的 <code>hc_訓練/weights/yolo26n_seg_dataset_vNNN/weights/</code>。不用下載：等 Google Drive 同步到電腦，在主控台按「換上最新模型」就好（見下一節）。</p>
 <h2>評估與換版</h2>
 <p>新模型要在固定驗證集上比舊模型好，才會被換上。一個指令就能完成比較和換版：</p>
-<pre><code>python D:\AI_train\pipeline\promote.py 下載的best.pt路徑
+<pre><code>python D:\AI_train\pipeline\promote.py
 </code></pre>
 <ul>
 <li>程式會在固定驗證集（449 張、1,775 個盤子）上分別跑新舊模型。用 CPU 跑，大約要幾分鐘。</li>
 <li><strong>換版條件</strong>：新模型的 <code>mask_iou</code> 不低於舊模型，而且 <code>boundary_iou</code> 最多只比舊模型低 0.002。</li>
+<li><strong>自動抓最新</strong>：不指定檔案時，會在 config 的 <code>weights_dir</code>（<code>G:\我的雲端硬碟\hc_訓練\weights</code>）和電腦的「下載」資料夾找最新的 best.pt。跟目前使用中的一樣就不換；比較過、沒比較好的，下次不會再重比（紀錄在 <code>models\promote_log.json</code>）。要指定檔案：<code>promote.py 某個best.pt</code>。</li>
 <li>符合條件時，舊模型會移到 <code>models\history\</code>，新模型複製成 <code>models\current_best.pt</code>。不符合就不換。</li>
 <li>確定要換的話，可以加 <code>--force</code> 跳過比較，直接換上。</li>
 <li>如果只想看數字、不換版：<code>python D:\AI_train\pipeline\evaluate.py 模型A.pt 模型B.pt</code>，兩個模型會並排列出。</li>
@@ -512,7 +513,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 </ul>
 </li>
 <li><strong>訓練</strong>：在 Colab 直接全部執行（<code>DATA_SOURCE = 'latest'</code> 會自動用最新的 zip）。<code>MODEL</code> 可以改成目前的 best.pt 接著訓練；建議每隔幾輪用 <code>yolo26n-seg.pt</code> 從頭訓練一次。</li>
-<li><strong>換版</strong>：下載新的 best.pt，執行 <code>python D:\AI_train\pipeline\promote.py 新的best.pt</code>。</li>
+<li><strong>換版</strong>：主控台按「換上最新模型」（或執行 <code>python D:\AI_train\pipeline\promote.py</code>），會自動抓最新的 best.pt。</li>
 </ol>
 <h2>設定檔與菜品開關</h2>
 <p>所有設定都在 <code>pipeline\config.yaml</code>，用記事本打開修改即可。下面列出最常調整的幾項。</p>
@@ -576,6 +577,11 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <td>裝好 Google Drive 電腦版後填上</td>
 </tr>
 <tr>
+<td><code>production_constants</code></td>
+<td>plate_detect 的 constants.py</td>
+<td>換上有「菜」的模型時，自動把正式系統設成只收盤子；留空＝只提醒</td>
+</tr>
+<tr>
 <td><code>roi_file</code> / <code>roi_crop</code></td>
 <td>config\roi.json / true</td>
 <td>不想套 ROI，就把 roi_file 改成空白。也可以直接指向 plate_detect 的 json</td>
@@ -597,15 +603,27 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 </tr>
 </tbody>
 </table>
-<h3>菜品開關</h3>
-<p>目前只訓練 <code>plate</code>。要開始訓練菜品時，把 <code>classes.food.enabled</code> 改成 <code>true</code>，之後建資料集就會多輸出 <code>food</code>（編號 1）。先注意兩件事：</p>
+<h3>菜品開關：用「升級：加入菜」打開</h3>
+<p>不要直接改 <code>classes.food.enabled</code>。舊資料如果有菜卻沒標，模型會學到「菜＝背景」。請用主控台最上面的 <strong>★ 升級：加入「菜」</strong>，只要做一次：</p>
+<ol>
+<li>先把所有標註檔備份到 <code>work\backups\</code>。</li>
+<li>把原本的 COCO 轉成一個叫 <code>coco</code> 的錄影場次（<code>work\sessions\coco\train</code>、<code>val</code>、<code>test</code>），<strong>保留原本的切分</strong>。之後建立資料集就以它為準，也可以在標註工具裡修改。</li>
+<li>從「挖掉菜的盤子」推算出每盤上的菜（盤子外圍裡不屬於盤子的部分，再往上收進高出盤緣、顏色跟輸送帶不同的部分）。</li>
+<li>打開 <code>food</code> 開關。之後建立的資料集會有 <code>plate</code>（0）和 <code>food</code>（1）兩類。</li>
+</ol>
+<p>約 10 分鐘。中斷了就再按一次，做過的會跳過。做完按鈕就會消失。</p>
+<p><strong>檢查推算的菜</strong>：升級完會問你要不要開始檢查；之後也可以從「審查標註 → 檢查推算的菜」繼續。</p>
 <ul>
-<li>目前只有「完全在盤子中間」的菜會自動產生 food 多邊形；蓋到盤緣的菜不會。開啟前，要先把菜品標註補齊。</li>
-<li>舊資料如果有菜卻沒標 food，模型會學到「菜＝背景」。所以開啟之後，舊資料也要補標菜品。</li>
+<li>只列出要看的圖：可疑的菜（很小一塊、細長條、碎成好幾塊），加上 val／test 裡所有推算的菜（評分用，必須正確）。</li>
+<li>打開時會自動放大到那一盤，並選起可疑的那塊菜。</li>
+<li>對的按<strong>空白鍵</strong>；不是菜就按 <code>Del</code> 刪掉；形狀不對就拖點修改，或用筆刷。</li>
+<li>這裡按空白鍵只代表「菜看過了」，不會改變那張圖原本的審查狀態。</li>
+<li>可以分幾次做，沒做完也不擋訓練；資料集摘要會寫出還有多少塊沒確認。</li>
 </ul>
-<p>類別編號已經固定（plate＝0、food＝1），標註規則也不變（盤子不包含菜、用 group_id 綁定），所以舊資料不需要重新編號或重畫。</p>
+<p>類別編號已經固定（plate＝0、food＝1），標註規則也不變（盤子不包含菜、用 group_id 綁定）。</p>
+<p><strong>換版提醒</strong>：有「菜」類別的模型換上時，換版程式會自動把正式系統（<code>D:\AI\plate_detect</code>）的 <code>INFERENCE_TARGET_CLASS</code> 設成 <code>"plate"</code>，原檔會先備份，否則菜會被當成盤子。設定檔的 <code>production_constants</code> 留空，就改成只提醒、不自動改。要自己改：打開 <code>D:\AI\plate_detect\plate_detector\constants.py</code>，<code>INFERENCE_TARGET_CLASS = "plate"</code> 是只收盤子，<code>""</code> 是收全部類別。</p>
 <h3>為什麼標註裡有「菜」</h3>
-<p>規則是「盤子不包含菜」，所以盤子上被菜蓋住的那一塊，會自動標成「菜」，用來把盤子挖空。<code>food</code> 關閉時，建資料集<strong>只輸出盤子</strong>，「菜」只負責挖空，不會變成訓練類別。也就是說，這些「菜」形狀要保留，不要刪掉，刪了盤子就會把菜包進去。</p>
+<p>規則是「盤子不包含菜」，所以盤子上被菜蓋住的那一塊，會自動標成「菜」，用來把盤子挖空。<code>food</code> 關閉時，建資料集<strong>只輸出盤子</strong>，「菜」只負責挖空，不會變成訓練類別。升級加入菜之後，「菜」也會變成訓練類別。不管哪一種，這些「菜」形狀都要保留，不要刪掉，刪了盤子就會把菜包進去。</p>
 <h3>自訂類別</h3>
 <p>在標註工具上方的類別列，按最右邊的「＋」：</p>
 <ol>

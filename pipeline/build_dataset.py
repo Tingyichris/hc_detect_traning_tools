@@ -95,6 +95,12 @@ class Writer:
             self.stats[f"{split}_background"] += 1
 
 
+def count_unchecked(wr: Writer, split: str, d: dict):
+    """自動推算、還沒人確認過的菜（摘要用）"""
+    wr.stats[f"{split}_food_unchecked"] += sum(1 for s in d.get("shapes", [])
+                                               if s.get("flags", {}).get("auto_food") and not s["flags"].get("checked"))
+
+
 def add_coco(wr: Writer, coco_zip: str):
     src = zipfile.ZipFile(coco_zip)
     for jn in sorted(n for n in src.namelist() if n.endswith("_annotations.coco.json")):
@@ -117,6 +123,32 @@ def add_coco(wr: Writer, coco_zip: str):
             wr.add(split, im["file_name"], src.read(f"{base}/{im['file_name']}"), inst, "coco")
 
 
+def coco_session(cfg) -> Path | None:
+    """升級「加入菜」後，原本的 COCO 會變成 sessions/coco（可以在標註工具裡修改），以它為準。"""
+    d = Path(cfg["sessions_dir"]) / "coco"
+    try:
+        return d if read_json(d / "session.json").get("kind") == "coco" else None
+    except Exception:
+        return None
+
+
+def add_coco_session(wr: Writer, sdir: Path):
+    """sessions/coco/{train,val,test}：照原本的切分放回去（val／test 永遠不混進新資料）。"""
+    for split in ("train", "val", "test"):
+        for jp in sorted((sdir / split).glob("*.json")):
+            d = read_json(jp)
+            if d.get("flags", {}).get("discard"):
+                wr.stats["coco_discard"] += 1
+                continue
+            ip = jp.with_suffix(".jpg")
+            if not ip.exists():
+                continue
+            h, w = d["imageHeight"], d["imageWidth"]
+            name = d.get("meta", {}).get("original_file") or ip.name
+            count_unchecked(wr, split, d)
+            wr.add(split, name, ip.read_bytes(), labelme_instances(d, h, w, wr.roles), "coco")
+
+
 def _usable(sdir: Path) -> int:
     n = 0
     for jp in sdir.glob("*/*.json"):
@@ -130,7 +162,7 @@ def _usable(sdir: Path) -> int:
 
 def pick_sessions(root: Path, wr: Writer) -> list[Path]:
     """同一段影片切了兩次（例如 xxx 和 xxx_2）只收一批：收能用的圖比較多的那批，其他的跳過，避免資料重複。"""
-    dirs = [d for d in sorted(root.glob("*")) if d.is_dir()]
+    dirs = [d for d in sorted(root.glob("*")) if d.is_dir() and d.name != "coco"]
     by_src: dict[str, list[Path]] = defaultdict(list)
     for d in dirs:
         try:
@@ -173,6 +205,7 @@ def add_sessions(wr: Writer, cfg, manifest: list):
                 if not ip.exists():
                     continue
                 h, w = d["imageHeight"], d["imageWidth"]
+                count_unchecked(wr, "train", d)
                 wr.add("train", ip.name, ip.read_bytes(), labelme_instances(d, h, w, wr.roles), f"session_{b}")
                 manifest.append(str(jp))
                 wr.per_session[(sdir.name, b)] += 1
@@ -209,6 +242,13 @@ def make_summary(name: str, c: Counter, wr: Writer, prev: tuple[str, dict] | Non
                  f"（新資料 {pnew} → {new}）")
     tr_e, tr_f = g("train_plate_empty_plate"), g("train_plate_with_food")
     L.append(f"train 裡的盤子：{tr_e + tr_f} 個（空盤 {tr_e}、有菜 {tr_f}）")
+    if "food" in wr.classes:
+        fd = [g(f"{sp}_food") for sp in ("train", "val", "test")]
+        un = [g(f"{sp}_food_unchecked") for sp in ("train", "val", "test")]
+        L.append(f"菜：train {fd[0]} ／ val {fd[1]} ／ test {fd[2]} 塊"
+                 + (f"（自動推算、還沒人確認的：train {un[0]} ／ val {un[1]} ／ test {un[2]}）" if sum(un) else ""))
+        if un[1] + un[2]:
+            L.append("⚠ val／test 還有沒確認的菜，「菜」的評分分數僅供參考（到「審查標註 → 品項」確認）")
     if g("skip_pending_review"):
         L.append(f"⚠ 還有 {g('skip_pending_review')} 張待審沒確認，這次沒收進來")
     return "\n".join(L)
@@ -249,7 +289,12 @@ def main():
 
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         wr = Writer(zf, classes, cfg["food_hull_ratio"], class_roles(cfg))
-        add_coco(wr, args.coco or cfg["base_coco"])
+        cs = None if args.coco else coco_session(cfg)
+        if cs:
+            print("原本的 COCO：使用", cs)
+            add_coco_session(wr, cs)
+        else:
+            add_coco(wr, args.coco or cfg["base_coco"])
         if not args.no_sessions:
             add_sessions(wr, cfg, manifest)
         data_yaml = {"path": ".", "train": "images/train", "val": "images/val",
