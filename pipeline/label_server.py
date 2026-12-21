@@ -236,8 +236,30 @@ class Dish:
     idx: D.Index | None = None
     view: dict | None = None
     building = False
+    dirty = False          # 取過名字後還沒重算（主控台的待確認數、重開頁面看到的都要更新）
+    timer: threading.Timer | None = None
     error = ""
     lock = threading.Lock()
+
+
+def _dish_changed():
+    """取名字、合併、刪除後呼叫：停手 3 秒後在背景重算一次（連續操作只算最後一次）"""
+    with Dish.lock:
+        Dish.dirty = True
+        if Dish.timer:
+            Dish.timer.cancel()
+        Dish.timer = threading.Timer(3.0, _dish_rebuild_quiet)
+        Dish.timer.daemon = True
+        Dish.timer.start()
+
+
+def _dish_rebuild_quiet():
+    with Dish.lock:
+        if Dish.building or not Dish.dirty:
+            return
+        Dish.building = True
+        Dish.dirty = False
+    _dish_build()
 
 
 def _dish_build():
@@ -246,8 +268,9 @@ def _dish_build():
             Dish.idx = D.Index(State.cfg)
         Dish.idx.refresh()
         Dish.idx.progress["stage"] = "view"
-        Dish.view = D.build_view(Dish.idx, State.cfg)
-        D.write_summary(State.cfg, Dish.view)
+        view = D.build_view(Dish.idx, State.cfg)
+        Dish.view = view
+        D.write_summary(State.cfg, view)
         Dish.error = ""
     except Exception as e:  # noqa: BLE001
         import traceback
@@ -259,11 +282,14 @@ def _dish_build():
 
 def api_dish_view(q):
     with Dish.lock:
-        if q.get("refresh") or Dish.view is None:
+        if q.get("refresh") or Dish.view is None or (Dish.dirty and not Dish.building):
             if not Dish.building:
                 Dish.building = True
+                Dish.dirty = False
                 Dish.view = None
                 threading.Thread(target=_dish_build, daemon=True).start()
+        if Dish.building and Dish.view is not None:
+            Dish.view = None        # 正在背景重算：重開的頁面等新的，不給舊的
     if Dish.building or Dish.view is None:
         pr = Dish.idx.progress if Dish.idx else {"stage": "load", "done": 0, "total": 0}
         return {"building": True, "progress": pr, "error": Dish.error}
@@ -294,6 +320,8 @@ def api_dish_assign(req):
             n += 1
     if Dish.idx:
         Dish.idx.save()
+    if n:
+        _dish_changed()
     return {"ok": True, "n": n}
 
 
@@ -334,6 +362,7 @@ def api_dish_menu(req):
             D.save_menu(cfg, m)
             if Dish.idx:
                 Dish.idx.save()
+            _dish_changed()
             return {"ok": True, "menu": m, "n": len(keys)}
         if op == "delete":
             if Dish.idx and any(e.get("dish") == req["id"] for e in Dish.idx.entries.values()):
