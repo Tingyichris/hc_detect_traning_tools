@@ -34,6 +34,7 @@ from ultralytics import YOLO
 
 from common import (REASON_TEXT, Roi, box_iou, class_roles, dhash, draw_shapes, enhance, hamming, load_config, make_labelme,
                     plate_geometry, put_text, touches_border, write_json, enabled_classes)
+from dish import DishClassifier
 from foodinfer import infer_image
 from notify import toast
 from refine import plate_like, refine_all, refine_plate
@@ -238,6 +239,7 @@ def main():
     det_log = open(sdir / "detections.jsonl", "w", encoding="utf-8") if cfg.get("log_detections") else None
 
     analyzer = Analyzer(cfg)
+    dish_cls = DishClassifier(cfg) if "food" in enabled_classes(cfg) else None
     last_save = {k: 0.0 for k in cfg["min_interval"]}
     last_hash = None
     saved = {"confident": 0, "review": 0, "empty": 0}
@@ -315,6 +317,8 @@ def main():
             lm = make_labelme(f"{stem}.jpg", h, w, sp, sm, meta)
             if "food" in enabled_classes(cfg):   # 已升級加入菜：和舊資料一樣，從盤子推算出菜（高出盤緣的也算）
                 infer_image(lm, frame, class_roles(cfg), cfg["food_hull_ratio"])
+                if dish_cls:
+                    dish_cls(lm, frame)                # 有品項模型：順便猜每盤是什麼菜（人確認前不算數）
             write_json(sdir / bucket / f"{stem}.json", lm)
             last_save[bucket], last_hash = now, dhash(frame)
             saved[bucket] += 1

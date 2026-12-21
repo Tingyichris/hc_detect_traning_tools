@@ -21,6 +21,7 @@ import numpy as np
 
 from common import (PIPELINE_DIR, REASON_PRIORITY, REASON_TEXT, add_class, class_list, class_roles, load_config,
                     plate_geometry, read_json, write_json)
+import dish as D
 from foodinfer import SUSPECT_TEXT
 from refine import plate_like, refine_plate
 
@@ -191,9 +192,23 @@ def api_brush(req):
     return {"ok": True, "shapes": out}
 
 
+DISH_FLAGS = ("dish", "dish_by", "dish_guess", "dish_conf", "color_ok")
+
+
 def api_save(req):
     jp = safe_path(req["id"])
     d = read_json(jp)
+    # 品項頁可能在標註頁打開之後才改了品項：網頁送來的盤子沒有品項時，沿用檔案裡的
+    old = {}
+    for s in d.get("shapes", []):
+        if role(s.get("label")) == "plate" and s.get("group_id") is not None:
+            fl = s.get("flags") or {}
+            old.setdefault(s["group_id"], {}).update({k: fl[k] for k in DISH_FLAGS if k in fl})
+    for s in req["shapes"]:
+        if role(s.get("label")) == "plate" and s.get("group_id") in old:
+            fl = s.setdefault("flags", {})
+            for k, v in old[s["group_id"]].items():
+                fl.setdefault(k, v)
     d["shapes"] = req["shapes"]
     flags = d.setdefault("flags", {})
     for k in ("reviewed", "discard"):
@@ -214,6 +229,147 @@ def api_save(req):
     d["imageData"] = None
     write_json(jp, d)
     return {"ok": True, "item": item_info(jp, req.get("bucket"))}
+
+
+# ---------------- 品項頁 ----------------
+class Dish:
+    idx: D.Index | None = None
+    view: dict | None = None
+    building = False
+    error = ""
+    lock = threading.Lock()
+
+
+def _dish_build():
+    try:
+        if Dish.idx is None:
+            Dish.idx = D.Index(State.cfg)
+        Dish.idx.refresh()
+        Dish.idx.progress["stage"] = "view"
+        Dish.view = D.build_view(Dish.idx, State.cfg)
+        D.write_summary(State.cfg, Dish.view)
+        Dish.error = ""
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        traceback.print_exc()
+        Dish.error = str(e)
+    finally:
+        Dish.building = False
+
+
+def api_dish_view(q):
+    with Dish.lock:
+        if q.get("refresh") or Dish.view is None:
+            if not Dish.building:
+                Dish.building = True
+                Dish.view = None
+                threading.Thread(target=_dish_build, daemon=True).start()
+    if Dish.building or Dish.view is None:
+        pr = Dish.idx.progress if Dish.idx else {"stage": "load", "done": 0, "total": 0}
+        return {"building": True, "progress": pr, "error": Dish.error}
+    return {"building": False, "view": Dish.view, "menu": D.load_menu(State.cfg)}
+
+
+def _entry_write(key, dish=D.KEEP, extra=None):
+    rel, gid = key.rsplit("#", 1)
+    safe_path(rel)
+    mt = D.write_group(State.root, class_roles(State.cfg), rel, gid, dish, extra)
+    e = Dish.idx.entries.get(key) if Dish.idx else None
+    if e is not None and mt:
+        if dish is not D.KEEP:
+            e["dish"], e["by"] = dish, "human" if dish else None
+            e["not_food"] = dish == D.NONE
+        for k, v in (extra or {}).items():
+            if k == "color_ok":
+                e["color_ok"] = bool(v)
+        # 同一個檔案的其他盤也要更新修改時間，下次掃描才不會整個重算
+        for k2, e2 in Dish.idx.entries.items():
+            if e2["rel"] == rel:
+                e2["mtime"] = mt
+    return mt
+
+
+def api_dish_assign(req):
+    """changes: [{key, dish}]；dish = 菜單代號、"_none"（不是菜）或 null（拿掉品項）"""
+    n = 0
+    for c in req.get("changes", []):
+        if _entry_write(c["key"], c.get("dish") or None):
+            n += 1
+    if Dish.idx:
+        Dish.idx.save()
+    return {"ok": True, "n": n}
+
+
+def api_dish_color_ok(req):
+    for k in req.get("keys", []):
+        _entry_write(k, extra={"color_ok": True if req.get("value", True) else None})
+    if Dish.idx:
+        Dish.idx.save()
+    return {"ok": True}
+
+
+def api_dish_menu(req):
+    cfg = State.cfg
+    with D.LOCK:
+        m = D.load_menu(cfg)
+        op = req.get("op")
+        name = str(req.get("name", "")).strip()
+        if op == "add":
+            if not name:
+                return {"ok": False, "msg": "請輸入菜名"}
+            ex = next((d for d in m["dishes"] if d["name"] == name), None)
+            if ex:
+                return {"ok": True, "dish": ex, "menu": m}
+            dsh = {"id": D.new_id(m, "d"), "name": name}
+            m["dishes"].append(dsh)
+            D.save_menu(cfg, m)
+            return {"ok": True, "dish": dsh, "menu": m}
+        if op == "rename":
+            if not name:
+                return {"ok": False, "msg": "請輸入菜名"}
+            if any(d["name"] == name and d["id"] != req["id"] for d in m["dishes"]):
+                return {"ok": False, "msg": f"已經有「{name}」了，要合併請把它拖到那道菜上"}
+            for d in m["dishes"]:
+                if d["id"] == req["id"]:
+                    d["name"] = name
+            D.save_menu(cfg, m)
+            return {"ok": True, "menu": m}
+        if op == "merge":
+            src, dst = req["src"], req["dst"]
+            if src == dst or not any(d["id"] == dst for d in m["dishes"]):
+                return {"ok": False, "msg": "合併對象不存在"}
+            keys = [k for k, e in (Dish.idx.entries.items() if Dish.idx else []) if e.get("dish") == src]
+            for k in keys:
+                _entry_write(k, dst)
+            m["dishes"] = [d for d in m["dishes"] if d["id"] != src]
+            D.save_menu(cfg, m)
+            if Dish.idx:
+                Dish.idx.save()
+            return {"ok": True, "menu": m, "n": len(keys)}
+        if op == "delete":
+            if Dish.idx and any(e.get("dish") == req["id"] for e in Dish.idx.entries.values()):
+                return {"ok": False, "msg": "這道菜還有標過的盤子，請先搬走或合併"}
+            m["dishes"] = [d for d in m["dishes"] if d["id"] != req["id"]]
+            D.save_menu(cfg, m)
+            return {"ok": True, "menu": m}
+        if op == "color_add":
+            if not name:
+                return {"ok": False, "msg": "請輸入名稱"}
+            c = {"id": D.new_id(m, "c"), "name": name, "lab": req["lab"]}
+            m["colors"].append(c)
+            D.save_menu(cfg, m)
+            return {"ok": True, "color": c, "menu": m}
+        if op == "color_rename":
+            for c in m["colors"]:
+                if c["id"] == req["id"]:
+                    c["name"] = name
+            D.save_menu(cfg, m)
+            return {"ok": True, "menu": m}
+        if op == "color_delete":
+            m["colors"] = [c for c in m["colors"] if c["id"] != req["id"]]
+            D.save_menu(cfg, m)
+            return {"ok": True, "menu": m}
+    return {"ok": False, "msg": "不認得的操作"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -239,6 +395,15 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 return self._send(200, (WEB / "annotator.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/dish":
+                return self._send(200, (WEB / "dish.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/api/dish/view":
+                return self._json(api_dish_view(q))
+            if u.path == "/thumb":
+                g = q.get("g", "")
+                if not g.isalnum():
+                    raise ValueError("bad thumb")
+                return self._send(200, (D.dish_dir(State.cfg) / "thumbs" / f"{g}.jpg").read_bytes(), "image/jpeg")
             if u.path == "/api/list":
                 return self._json({"items": list_items(q.get("bucket", "review"))})
             if u.path == "/api/item":
@@ -271,7 +436,9 @@ class Handler(BaseHTTPRequestHandler):
             if urlparse(self.path).path == "/api/shutdown":     # 主控台要開始別的工作時會叫它關掉
                 State.quit = True
                 return self._json({"ok": True})
-            fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush}.get(urlparse(self.path).path)
+            fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush,
+                  "/api/dish/assign": api_dish_assign, "/api/dish/menu": api_dish_menu,
+                  "/api/dish/color_ok": api_dish_color_ok}.get(urlparse(self.path).path)
             if fn is None:
                 return self._json({"ok": False, "msg": "not found"}, 404)
             return self._json(fn(req))
@@ -284,6 +451,7 @@ def main():
     ap.add_argument("--config")
     ap.add_argument("--port", type=int, default=0, help="0 = 自動找空的 port")
     ap.add_argument("--bucket", default="review", choices=["review", "confident", "empty", "food"])
+    ap.add_argument("--page", default="label", choices=["label", "dish"], help="dish = 直接打開「品項」頁")
     ap.add_argument("--no-browser", action="store_true")
     ap.add_argument("--idle", type=int, default=30, help="瀏覽器關掉幾秒後自動結束")
     args = ap.parse_args()
@@ -291,7 +459,8 @@ def main():
     State.cfg = load_config(State.cfg_path)
     State.root = Path(State.cfg["sessions_dir"])
     srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
-    url = f"http://127.0.0.1:{srv.server_address[1]}/?bucket={args.bucket}"
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+    url = f"{base}/dish" if args.page == "dish" else f"{base}/?bucket={args.bucket}"
     print(f"標註工具：{url}")
     print("（瀏覽器分頁關掉後約 30 秒會自動結束）")
     threading.Thread(target=srv.serve_forever, daemon=True).start()

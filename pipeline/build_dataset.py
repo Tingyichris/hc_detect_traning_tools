@@ -31,6 +31,7 @@ import cv2
 import numpy as np
 import yaml
 
+import dish as DSH
 from common import class_roles, enabled_classes, labelme_instances, load_config, read_json
 from maskutil import coco_seg_to_mask, iou, mask_to_polygon, polygon_to_mask
 
@@ -95,6 +96,111 @@ class Writer:
             self.stats[f"{split}_background"] += 1
 
 
+class DishCollector:
+    """品項訓練資料：每盤「人確認過品項」的菜切下來（盤子塗灰）→ dish/{train,val}/{菜單代號}/xxx.jpg
+    切分：原本 COCO 照原本（val、test → val）；錄影依場次分（4 段以上），不然每段錄影的最後 20% 當 val。"""
+
+    def __init__(self, cfg, roles):
+        self.menu = DSH.load_menu(cfg)
+        self.ids = {d["id"] for d in self.menu["dishes"]}
+        self.roles = roles
+        self.min_sharp = float(cfg.get("dish_min_sharpness", 0) or 0)
+        self.min_n = int(cfg.get("dish_min_images", 30))
+        self.max_n = int(cfg.get("dish_max_images", 400))
+        self.items: list[dict] = []
+        self.skip = Counter()
+        self.mode = ""
+
+    def add(self, d: dict, img_bytes: bytes, session: str, name: str, split: str | None = None):
+        if not self.ids:
+            return
+        targets = []
+        for gid, g in DSH.groups_of(d, self.roles).items():
+            dsh, _ = DSH.group_dish(g)
+            if dsh in self.ids:
+                targets.append((gid, g, dsh))
+            elif dsh == DSH.NONE:
+                self.skip["不是菜"] += 1
+        if not targets:
+            return
+        img = cv2.imdecode(np.frombuffer(img_bytes, np.uint8), cv2.IMREAD_COLOR)
+        h, w = d["imageHeight"], d["imageWidth"]
+        if img is None:
+            return
+        if img.shape[:2] != (h, w):
+            img = cv2.resize(img, (w, h))
+        for gid, g, dsh in targets:
+            _, fm = DSH.group_masks(g, h, w)
+            r = DSH.food_crop(img, fm)
+            if r is None:
+                self.skip["菜太小"] += 1
+                continue
+            crop, _, sharp = r
+            if sharp < self.min_sharp:
+                self.skip["太糊"] += 1
+                continue
+            self.items.append({"dish": dsh, "split": split, "session": session, "order": name,
+                               "name": (f"{Path(name).stem}_{gid}.jpg" if Path(name).stem.startswith(session)
+                                        else f"{session}_{Path(name).stem}_{gid}.jpg"),
+                               "jpg": cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes()})
+
+    def _split(self):
+        free = [it for it in self.items if it["split"] is None]
+        sess = sorted({it["session"] for it in free})
+        if len(sess) >= 4:
+            self.mode = "依錄影場次分"
+            val = set(sess[3::4]) or {sess[-1]}
+            for it in free:
+                it["split"] = "val" if it["session"] in val else "train"
+        else:
+            self.mode = "每段錄影的最後 20% 當驗證（錄影少於 4 段，驗證分數可能偏樂觀）"
+            by = defaultdict(list)
+            for it in free:
+                by[it["session"]].append(it)
+            for its in by.values():
+                its.sort(key=lambda it: it["order"])
+                for k, it in enumerate(its):
+                    it["split"] = "val" if k >= 0.8 * len(its) else "train"
+
+    def write(self, zf) -> dict:
+        if not self.items:
+            return {}
+        self._split()
+        names = {d["id"]: d["name"] for d in self.menu["dishes"]}
+        by = defaultdict(list)
+        for it in self.items:
+            by[(it["dish"], it["split"])].append(it)
+        stats = {}
+        import hashlib
+        for dsh in sorted({k[0] for k in by}):
+            tr = by.get((dsh, "train"), [])
+            va = by.get((dsh, "val"), []) if tr else []
+            out = {}
+            for sp, its, cap in (("train", tr, self.max_n), ("val", va, max(10, self.max_n // 4))):
+                its = sorted(its, key=lambda it: hashlib.md5(it["name"].encode()).hexdigest())[:cap]
+                for it in its:
+                    zf.writestr(f"dish/{sp}/{dsh}/{it['name']}", it["jpg"])
+                out[sp] = len(its)
+            stats[dsh] = {"name": names.get(dsh, dsh), **out}
+        zf.writestr("menu.yaml", yaml.safe_dump({"dishes": {k: names[k] for k in sorted(stats)},
+                                                 "min_images": self.min_n}, allow_unicode=True, sort_keys=False))
+        return stats
+
+    def summary(self, stats: dict) -> list[str]:
+        if not stats:
+            return ["品項：還沒有確認過品項的盤子（到「審查標註 → 品項」替菜取名字）"]
+        enough = [s for s in stats.values() if s.get("train", 0) >= self.min_n]
+        L = [f"品項：{len(stats)} 道菜（{self.mode}）；夠訓練的（train 至少 {self.min_n} 張）{len(enough)} 道"]
+        for k, s in sorted(stats.items(), key=lambda kv: -kv[1].get("train", 0)):
+            L.append(f"  {s['name']}：train {s.get('train', 0)} ／ val {s.get('val', 0)}"
+                     + ("" if s.get("train", 0) >= self.min_n else f"　⚠ 還差 {self.min_n - s.get('train', 0)} 張"))
+        if self.skip:
+            L.append("  沒收進品項的：" + "、".join(f"{k} {v}" for k, v in self.skip.items()))
+        if len(enough) < 2:
+            L.append("  （少於 2 道菜夠張數：Colab 這次不訓練品項模型，先用圖庫比對）")
+        return L
+
+
 def count_unchecked(wr: Writer, split: str, d: dict):
     """自動推算、還沒人確認過的菜（摘要用）"""
     wr.stats[f"{split}_food_unchecked"] += sum(1 for s in d.get("shapes", [])
@@ -132,7 +238,7 @@ def coco_session(cfg) -> Path | None:
         return None
 
 
-def add_coco_session(wr: Writer, sdir: Path):
+def add_coco_session(wr: Writer, sdir: Path, dc: DishCollector | None = None):
     """sessions/coco/{train,val,test}：照原本的切分放回去（val／test 永遠不混進新資料）。"""
     for split in ("train", "val", "test"):
         for jp in sorted((sdir / split).glob("*.json")):
@@ -146,7 +252,10 @@ def add_coco_session(wr: Writer, sdir: Path):
             h, w = d["imageHeight"], d["imageWidth"]
             name = d.get("meta", {}).get("original_file") or ip.name
             count_unchecked(wr, split, d)
-            wr.add(split, name, ip.read_bytes(), labelme_instances(d, h, w, wr.roles), "coco")
+            b = ip.read_bytes()
+            wr.add(split, name, b, labelme_instances(d, h, w, wr.roles), "coco")
+            if dc:
+                dc.add(d, b, "coco", ip.stem, "train" if split == "train" else "val")
 
 
 def _usable(sdir: Path) -> int:
@@ -182,7 +291,7 @@ def pick_sessions(root: Path, wr: Writer) -> list[Path]:
     return [d for d in dirs if d in keep]
 
 
-def add_sessions(wr: Writer, cfg, manifest: list):
+def add_sessions(wr: Writer, cfg, manifest: list, dc: DishCollector | None = None):
     for sdir in pick_sessions(Path(cfg["sessions_dir"]), wr):
         buckets = ["review", "empty"] + (["confident"] if cfg.get("include_confident") else [])
         for b in buckets:
@@ -206,7 +315,10 @@ def add_sessions(wr: Writer, cfg, manifest: list):
                     continue
                 h, w = d["imageHeight"], d["imageWidth"]
                 count_unchecked(wr, "train", d)
-                wr.add("train", ip.name, ip.read_bytes(), labelme_instances(d, h, w, wr.roles), f"session_{b}")
+                raw = ip.read_bytes()
+                wr.add("train", ip.name, raw, labelme_instances(d, h, w, wr.roles), f"session_{b}")
+                if dc:
+                    dc.add(d, raw, sdir.name, ip.name)
                 manifest.append(str(jp))
                 wr.per_session[(sdir.name, b)] += 1
 
@@ -248,7 +360,7 @@ def make_summary(name: str, c: Counter, wr: Writer, prev: tuple[str, dict] | Non
         L.append(f"菜：train {fd[0]} ／ val {fd[1]} ／ test {fd[2]} 塊"
                  + (f"（自動推算、還沒人確認的：train {un[0]} ／ val {un[1]} ／ test {un[2]}）" if sum(un) else ""))
         if un[1] + un[2]:
-            L.append("⚠ val／test 還有沒確認的菜，「菜」的評分分數僅供參考（到「審查標註 → 品項」確認）")
+            L.append("⚠ val／test 還有沒確認的菜，「菜」的評分分數僅供參考（到「審查標註 → 檢查推算的菜」確認）")
     if g("skip_pending_review"):
         L.append(f"⚠ 還有 {g('skip_pending_review')} 張待審沒確認，這次沒收進來")
     return "\n".join(L)
@@ -289,14 +401,16 @@ def main():
 
     with zipfile.ZipFile(out_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         wr = Writer(zf, classes, cfg["food_hull_ratio"], class_roles(cfg))
+        dc = DishCollector(cfg, class_roles(cfg))
         cs = None if args.coco else coco_session(cfg)
         if cs:
             print("原本的 COCO：使用", cs)
-            add_coco_session(wr, cs)
+            add_coco_session(wr, cs, dc)
         else:
             add_coco(wr, args.coco or cfg["base_coco"])
         if not args.no_sessions:
-            add_sessions(wr, cfg, manifest)
+            add_sessions(wr, cfg, manifest, dc)
+        dish_stats = dc.write(zf)
         data_yaml = {"path": ".", "train": "images/train", "val": "images/val",
                      "names": {v: k for k, v in sorted(classes.items(), key=lambda x: x[1])}}
         if wr.stats["test_images"]:
@@ -309,6 +423,9 @@ def main():
                                     "below_threshold": len(wr.warns)},
                   "warnings": wr.warns[:200], "session_files": manifest}
         summary = make_summary(out_zip.stem, wr.stats, wr, prev)
+        if dc.ids:
+            summary += "\n" + "\n".join(dc.summary(dish_stats))
+        report["dish"] = dish_stats
         report["summary"] = summary
         report["per_session"] = {f"{a}/{b}": v for (a, b), v in sorted(wr.per_session.items())}
         zf.writestr("build_report.json", json.dumps(report, ensure_ascii=False, indent=2))

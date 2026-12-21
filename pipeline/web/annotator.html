@@ -91,6 +91,8 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
 <div id="app">
   <header>
     <div class="title">盤子標註</div>
+    <a href="/dish" id="toDish" style="color:var(--muted);text-decoration:none;font-weight:700;font-size:15px" title="替每盤菜取名字（品項）">品項</a>
+    <button id="bBack" style="display:none" title="回到品項頁">← 回品項</button>
     <div class="name" id="hName"></div>
     <span class="badge" id="hBadge"></span>
     <div class="reasons" id="hReasons"></div>
@@ -332,7 +334,11 @@ async function openItem(k) {
   if (bucket === "food" && sel < 0)                        // 檢查菜：先選起第一塊可疑的菜
     sel = shapes.findIndex(s => s.flags && s.flags.auto_food && !s.flags.checked && (s.flags.suspect || []).length);
   imgReady = false;
-  img.onload = () => { imgReady = true; fit(); if (bucket === "food" && sel >= 0) focusGroup(sel); renderAll(); };
+  if (qs.get("group") && it.id === qs.get("item")) {      // 從品項頁雙擊過來：選起那一盤
+    const gi = shapes.findIndex(s => String(s.group_id) === qs.get("group") && isPlate(s));
+    if (gi >= 0) sel = gi;
+  }
+  img.onload = () => { imgReady = true; fit(); if ((bucket === "food" || qs.get("group")) && sel >= 0) focusGroup(sel); renderAll(); };
   img.src = `/img?id=${encodeURIComponent(it.id)}&t=${Date.now()}`;
   renderAll();
 }
@@ -356,7 +362,10 @@ async function save(flags) {
 async function confirmIt() {
   if (cur < 0) return;
   if (shapes.some(s => s.label === "_check")) { sel = shapes.findIndex(s => s.label === "_check"); renderPanels(); render(); toast("還有紅色 ? 框：按 Enter 轉成盤子，或在右邊選「這裡沒有盤子」", 3500); return; }
-  if (await save(bucket === "food" ? {food_checked: true} : {reviewed: true, discard: false})) { applyFilterKeep(); next(); }
+  if (await save(bucket === "food" ? {food_checked: true} : {reviewed: true, discard: false})) {
+    if (BACK_DISH) { location.href = "/dish?refresh=1"; return; }
+    applyFilterKeep(); next();
+  }
 }
 async function discardIt() {
   if (cur < 0) return;
@@ -776,7 +785,11 @@ $("#help").onclick = () => $("#help").style.display = "none";
 $("#op").oninput = e => { opacity = e.target.value / 100; render(); };
 $("#br").oninput = e => { brushR = +e.target.value; $("#brv").textContent = brushR; renderPanels(); };
 $("#showBox").onchange = e => { showBox = e.target.checked; render(); };
+if (![...$("#bucket").options].some(o => o.value === bucket))     // 原本 COCO 的 train／val／test
+  $("#bucket").insertAdjacentHTML("beforeend", `<option value="${bucket}">原本的 COCO（${bucket}）</option>`);
 $("#bucket").value = bucket;
+const BACK_DISH = qs.get("back") === "dish";
+if (BACK_DISH) { $("#bBack").style.display = ""; $("#bBack").onclick = async () => { if (dirty) await save(); location.href = "/dish?refresh=1"; }; }
 $("#bucket").onchange = async e => { if (dirty) await save(); bucket = e.target.value; filter = (bucket === "review" || bucket === "food") ? "todo" : "all"; loadList(); };
 $("#tabs").onclick = async e => { const f = e.target.dataset.f; if (!f) return; if (dirty) await save(); filter = f; applyFilter(); if (view_items.length) openItem(0); else { cur = -1; data = null; shapes = []; imgReady = false; renderAll(); } };
 $("#list").onclick = e => { const it = e.target.closest(".it"); if (it) openItem(+it.dataset.k); };

@@ -3,7 +3,7 @@ h1{font-size:26px;border-bottom:2px solid #ddd;padding-bottom:8px}h2{font-size:2
 table{border-collapse:collapse;margin:12px 0;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f3f4f6}
 code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:90%}pre{background:#f3f4f6;padding:10px 14px;border-radius:6px;overflow-x:auto}pre code{padding:0}
 img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body><h1>品項辨識規劃：盤子、菜、品項</h1>
-<p>更新日期：2026-12-21（第二次檢查）　狀態：規劃中，尚未改程式</p>
+<p>更新日期：2026-12-21（第二次檢查）　狀態：第 1～6 步都完成（2026-12-21），接下來是你替菜取名字</p>
 <h2>一句話</h2>
 <p><strong>每天的流程不變</strong>：錄影 → 審查 → 建立資料集 → Colab → 換模型。</p>
 <p>只多一件事：審查時，對系統「不確定」的那幾盤，確認一下是什麼菜。其他新增的東西，不是只做一次，就是程式自動做。</p>
@@ -51,7 +51,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <tbody>
 <tr>
 <td>1. 升級按鈕：COCO 轉成場次（保留切分）、推算菜、可疑分數、打開 <code>food</code>、可中斷重跑</td>
-<td><strong>完成</strong>（2026-12-21）。用你資料的複本測過：推算出 2881 塊菜，可疑 135 塊，加上 val／test 評分用的共約 700 塊要看。盤子標註和 v005 完全相同</td>
+<td><strong>完成</strong>（2026-12-21）。正式資料：推算出 2881 塊菜，要看的 699 塊（可疑的加上 val／test 評分用的）</td>
 </tr>
 <tr>
 <td>1′. 檢查推算的菜（標註工具「檢查推算的菜」）</td>
@@ -62,12 +62,24 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <td><strong>完成</strong>；評估程式改成只比盤子（有菜類別的資料集也能正確比較）</td>
 </tr>
 <tr>
-<td>2. 品項頁（分群、命名、盤色）</td>
-<td>下一步</td>
+<td>2. 品項頁：分群、命名、搬移、不是菜、復原、跳到標註頁修改、盤色</td>
+<td><strong>完成</strong>（2026-12-21）。正式資料：2121 盤有菜，連拍合併後 1970 張，分成 60 群；盤色分出 12 群。同一盤連拍的合成一張；門檻依已命名資料自動算</td>
 </tr>
 <tr>
-<td>3～6</td>
-<td>未開始</td>
+<td>3. 建立資料集：<code>dish/</code>、<code>menu.yaml</code>、品項統計</td>
+<td><strong>完成</strong>。YOLO 的檔案位置不變（沒有改成 <code>seg/</code>，Colab 不用改路徑）；不是菜的不輸出</td>
+</tr>
+<tr>
+<td>4. Colab：第 7b 格品項訓練（自動判斷）；續訓格自己檢查</td>
+<td><strong>完成</strong>。<code>dish/</code> 會先搬開，不會混進 YOLO 訓練</td>
+</tr>
+<tr>
+<td>5. 預標接上品項；換版一起換品項模型</td>
+<td><strong>完成</strong>。有 <code>models/current_dish.pt</code> 時，切圖會順便猜品項（記在 <code>dish_guess</code>，人確認前不算數）；還沒有品項模型時，品項頁用圖庫比對</td>
+</tr>
+<tr>
+<td>6. 教學文件</td>
+<td><strong>完成</strong>：使用教學新增「品項：替每盤菜取名字」</td>
 </tr>
 </tbody>
 </table>

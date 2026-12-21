@@ -16,7 +16,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <li>1 輸送帶範圍：預覽處理後畫面、重畫 ROI</li>
 <li>2 錄影：只錄影、不跑模型（也保留「邊錄邊標」舊方式）</li>
 <li>3 切圖標註：影片每 0.33 秒挑最清楚的一格，自動標註</li>
-<li>4 審查標註：開始審查（按鈕上會顯示待審張數），以及抽查高信心、重看全部、審查報告</li>
+<li>4 審查標註：開始審查（按鈕上會顯示待審張數），以及品項（替菜取名字）、檢查推算的菜、抽查高信心、審查報告</li>
 <li>5 建立資料集</li>
 <li>6 訓練：打開 notebook 和 Google Drive 資料夾（訓練本身在 Colab 跑）</li>
 <li>7 換版：按「換上最新模型」，自動抓 Drive 上最新的 best.pt 比較後換版；也可以「自己選檔案」或只評估</li>
@@ -624,6 +624,43 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <p><strong>換版提醒</strong>：有「菜」類別的模型換上時，換版程式會自動把正式系統（<code>D:\AI\plate_detect</code>）的 <code>INFERENCE_TARGET_CLASS</code> 設成 <code>"plate"</code>，原檔會先備份，否則菜會被當成盤子。設定檔的 <code>production_constants</code> 留空，就改成只提醒、不自動改。要自己改：打開 <code>D:\AI\plate_detect\plate_detector\constants.py</code>，<code>INFERENCE_TARGET_CLASS = "plate"</code> 是只收盤子，<code>""</code> 是收全部類別。</p>
 <h3>為什麼標註裡有「菜」</h3>
 <p>規則是「盤子不包含菜」，所以盤子上被菜蓋住的那一塊，會自動標成「菜」，用來把盤子挖空。<code>food</code> 關閉時，建資料集<strong>只輸出盤子</strong>，「菜」只負責挖空，不會變成訓練類別。升級加入菜之後，「菜」也會變成訓練類別。不管哪一種，這些「菜」形狀都要保留，不要刪掉，刪了盤子就會把菜包進去。</p>
+<h3>品項：替每盤菜取名字</h3>
+<p>升級加入菜之後，「審查標註」下面會多一個 <strong>品項（替菜取名字）</strong>。它會打開標註工具的「品項」頁，上方的「標註｜品項｜盤色」可以切換。主控台的待審張數旁邊，也會顯示「品項待確認 N 張」。</p>
+<p><strong>品項掛在盤子上</strong>：一盤一個品項，1 貫和 2 貫算不同品項，例如「鮭魚握（1 貫）」「鮭魚握（2 貫）」。組合盤也是一個品項。</p>
+<p>第一次打開時，程式會替每一盤有菜的盤子算特徵，大約 3 分鐘，之後只重算有改過的。用的是本機的通用視覺模型（DINOv2），不連網，也不用訓練。</p>
+<p>畫面由上到下，最需要你處理的放最上面：</p>
+<table>
+<thead>
+<tr><th>區塊</th><th>意思</th><th>你要做的</th></tr>
+</thead>
+<tbody>
+<tr><td>盤色和品項對不上</td><td>這道菜平常是另一種顏色的盤子，可能標錯</td><td>錯了就搬到正確的菜；沒錯就按「都沒問題」</td></tr>
+<tr><td>未命名第 N 群</td><td>系統還沒看過的菜，長得像的放在同一群</td><td>按「取名字…」整群命名；混到別的菜，先選起來搬走</td></tr>
+<tr><td>系統猜「X」，不確定</td><td>像 X，但相似度沒過門檻</td><td>看一下，對的按「全部對」</td></tr>
+<tr><td>系統很有把握：X</td><td>相似度過門檻（預設收合）</td><td>看一眼沒問題就按「全部對」</td></tr>
+</tbody>
+</table>
+<p>操作：</p>
+<ul>
+<li><strong>選取</strong>：點一下選一張；<code>Ctrl</code>＋點加選；<code>Shift</code>＋點連續選；在空白處拖曳可以框選。</li>
+<li><strong>搬到某道菜</strong>：選起來，然後點左邊的菜名，或按菜名前的數字鍵 <code>1</code>～<code>9</code>。</li>
+<li><code>Enter</code> 取名字（輸入幾個字會搜尋菜單；新菜名直接打，會自動加進菜單）。<code>空白鍵</code> 照系統猜的收下。<code>X</code> 標成不是菜（碎片、盤緣、空盤）。<code>Ctrl+Z</code> 復原，批次操作也可以復原。</li>
+<li><strong>×3</strong>：同一盤被連拍 3 次，合成一張，命名一次就整組套用。</li>
+<li>滑鼠停在縮圖上會放大；按住 <code>Alt</code> 可以看原圖中這一盤的位置。<strong>雙擊</strong>會跳到「標註」頁修這一盤的輪廓，修完按空白鍵會自動回來。</li>
+<li><strong>左邊菜單</strong>：點一下看這道菜所有已確認的盤子；右鍵可以改名或刪除，改名時所有已標的會一起改；把一道菜拖到另一道菜上就是合併。⚠ 代表張數還不夠訓練。</li>
+<li><strong>重新猜</strong>：命名一些之後按這個，系統會用你剛命名的資料重新猜剩下的，也會重新分群。</li>
+<li>門檻不用自己設：已命名的夠多時，程式會自己找出「自動收下的錯誤率低於 2%」的門檻，顯示在上方。</li>
+</ul>
+<p><strong>盤色</strong>：切到「盤色」分頁，系統會依顏色把盤子分群。替每種顏色取一次名字（例如「綠盤 40 元」），兩群其實同色就取同一個名字。之後同一道菜卻出現在別種顏色盤子上的，會排到最上面讓你檢查。</p>
+<p>品項存在每張圖原本的標註檔裡（盤子的 <code>flags.dish</code>）。菜單在 <code>work\dish\menu.json</code>；特徵和縮圖是快取，在 <code>work\dish\</code>，刪掉也只是下次重算。</p>
+<p><strong>建立資料集</strong>：zip 裡多一個 <code>dish\</code> 資料夾（每盤只切菜、盤子塗灰）和 <code>menu.yaml</code>，摘要會列出每道菜幾張、還差幾張。</p>
+<ul>
+<li>只收人確認過品項的盤子；太糊的不收（設定裡的「品項清晰度門檻」），但 YOLO 照常使用。</li>
+<li>原本 COCO 照原本的切分。錄影累積 4 段以上時，依錄影場次分 train／val；還不到 4 段時，每段錄影的最後 20% 當驗證，驗證分數可能偏樂觀。</li>
+<li>沒命名的菜不擋建立資料集，盤子和菜照常進 YOLO 訓練。標成「不是菜」的，菜的形狀不會輸出。</li>
+</ul>
+<p><strong>Colab</strong>：一樣按「全部執行」。第 7b 格會自動判斷：至少 2 道菜夠張數（預設每道 30 張）才訓練品項模型，產生 <code>dish_best.pt</code>；不夠就跳過，並列出還差哪幾道。</p>
+<p><strong>換版</strong>：「換上最新模型」會把同一次訓練的 <code>dish_best.pt</code> 一起換成 <code>models\current_dish.pt</code>，舊的備份到 <code>models\history\</code>。有品項模型之後，錄影切圖時會順便猜每盤是什麼菜。猜的結果要等你在品項頁確認後才算數。</p>
 <h3>自訂類別</h3>
 <p>在標註工具上方的類別列，按最右邊的「＋」：</p>
 <ol>

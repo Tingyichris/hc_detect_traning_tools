@@ -285,6 +285,8 @@ def labelme_instances(d: dict, h: int, w: int, roles: dict | None = None):
         if role == "other":
             out.append((s["label"], fill(s["points"]), []))
             continue
+        if role == "food" and (s.get("flags") or {}).get("not_food"):
+            continue                # 品項頁標成「不是菜」的（碎片、盤緣）：不輸出
         gid = s.get("group_id")
         gid = ("solo", k) if gid is None else gid
         groups[gid][role].append(s)

@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<title>品項</title>
+<style>
+:root{--bg:#fff;--fg:#111;--muted:#8a8a8a;--line:#ececec;--hover:#f5f5f5;--accent:#111;--alert:#d9480f;--sel:#1c7ed6}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;font-family:"Microsoft JhengHei UI","Segoe UI",sans-serif;font-size:13px;color:var(--fg);background:var(--bg);overflow:hidden}
+button{font:inherit;color:inherit;background:none;border:1px solid #ddd;border-radius:6px;padding:4px 11px;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--hover)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+button.primary:hover{background:#333}
+button.ghost{border-color:transparent}
+#app{display:grid;grid-template-columns:230px 1fr;grid-template-rows:52px 1fr;height:100vh}
+header{grid-column:1/3;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}
+.pages{display:flex;gap:2px}
+.pages a{padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;font-size:15px;font-weight:700}
+.pages a.on{background:var(--fg);color:#fff}
+#stat{color:var(--muted);font-size:12px}
+#stat b{color:var(--alert);font-weight:600}
+header .right{display:flex;gap:8px;margin-left:auto;align-items:center}
+/* 左側菜單 */
+#left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#left .top{padding:10px 10px 6px;display:flex;flex-direction:column;gap:6px}
+#q{width:100%;padding:6px 8px;border:1px solid #ddd;border-radius:7px;font:inherit}
+#menu{overflow:auto;flex:1;padding:0 6px 10px}
+.mi{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;cursor:pointer;user-select:none}
+.mi:hover{background:var(--hover)}.mi.on{background:#ededed;font-weight:600}
+.mi.drop{outline:2px dashed var(--sel)}
+.mi .k{width:14px;color:#bbb;font-size:11px;text-align:right;flex:none}
+.mi .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mi .c{color:var(--muted);font-size:11px}
+.mi .w{color:var(--alert);font-size:11px}
+.mi .dot{width:9px;height:9px;border-radius:50%;flex:none;border:1px solid #0002}
+.mhead{font-size:11px;color:var(--muted);padding:8px 8px 2px}
+/* 主區 */
+#main{overflow:auto;min-width:0;position:relative;padding:6px 20px 80px;user-select:none}
+.sec{margin:14px 0 4px}
+.sh{display:flex;align-items:center;gap:10px;padding:6px 0;position:sticky;top:-6px;background:#fff;z-index:2}
+.sh .t{font-weight:600;font-size:14px;cursor:pointer}
+.sh .t .arr{display:inline-block;width:14px;color:var(--muted)}
+.sh .m{color:var(--muted);font-size:12px}
+.sh .b{margin-left:auto;display:flex;gap:6px}
+.sec.suspect .sh .t,.sec.unnamed .sh .t{color:var(--alert)}
+.grid{display:flex;flex-wrap:wrap;gap:4px}
+.th{position:relative;width:96px;height:96px;border-radius:6px;overflow:hidden;background:#f2f2f2;cursor:pointer;outline-offset:-3px}
+.th img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.th.sel{outline:3px solid var(--sel)}
+.th .x{position:absolute;right:3px;top:3px;background:#000a;color:#fff;font-size:10px;padding:0 4px;border-radius:4px}
+.th .p{position:absolute;left:3px;top:3px;background:#fffd;font-size:10px;padding:0 4px;border-radius:4px}
+.th .g{position:absolute;left:0;right:0;bottom:0;background:#000a;color:#fff;font-size:10px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.th .cd{position:absolute;right:3px;bottom:3px;width:10px;height:10px;border-radius:50%;border:1px solid #fff}
+.th.blur img{opacity:.55}
+.empty{color:var(--muted);padding:40px;text-align:center;font-size:14px;line-height:1.8}
+#band{position:fixed;border:1px solid var(--sel);background:#1c7ed622;pointer-events:none;display:none;z-index:10}
+#pv{position:fixed;display:none;z-index:20;background:#fff;border-radius:10px;box-shadow:0 6px 24px #0004;padding:6px;pointer-events:none}
+#pv img,#pv canvas{display:block;border-radius:6px;max-width:520px}
+#pv .cap{font-size:11px;color:#555;padding:4px 2px 0;max-width:520px}
+#toast{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:70%}
+#bar{position:fixed;left:250px;right:20px;bottom:14px;background:#111;color:#fff;border-radius:10px;padding:8px 14px;display:none;align-items:center;gap:10px;z-index:30;box-shadow:0 4px 16px #0003}
+#bar button{border-color:#555;color:#fff}#bar button:hover{background:#333}
+#bar .hint{color:#aaa;font-size:12px;margin-left:auto}
+/* 對話框 */
+.dlg{position:fixed;inset:0;background:#0004;display:none;align-items:flex-start;justify-content:center;z-index:50;padding-top:12vh}
+.dlg .box{background:#fff;border-radius:12px;padding:18px 20px;width:380px;box-shadow:0 8px 30px #0003}
+.dlg h3{margin:0 0 10px;font-size:15px}
+.dlg input[type=text]{width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:7px;font:inherit;font-size:14px}
+#pkList{max-height:300px;overflow:auto;margin-top:6px}
+#pkList div{padding:6px 10px;border-radius:6px;cursor:pointer}
+#pkList div.on{background:#ededed}
+#pkList div small{color:var(--muted);margin-left:6px}
+.dlg .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
+#ctx{position:fixed;display:none;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0002;z-index:55;padding:4px}
+#ctx div{padding:6px 14px;border-radius:5px;cursor:pointer}#ctx div:hover{background:var(--hover)}
+#loading{position:fixed;inset:52px 0 0 230px;background:#fffe;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:40;font-size:14px}
+#loading .pb{width:320px;height:6px;background:#eee;border-radius:3px;overflow:hidden}
+#loading .pb i{display:block;height:100%;background:#111;width:0}
+/* 盤色 */
+.cg{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.sw{width:38px;height:38px;border-radius:8px;border:1px solid #0002;flex:none}
+.cg .smp{display:flex;gap:3px;flex-wrap:wrap;flex:1}
+.cg .smp img{width:56px;height:56px;object-fit:cover;border-radius:5px}
+.cg input{width:150px;padding:5px 8px;border:1px solid #ddd;border-radius:6px;font:inherit}
+kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fafafa}
+#help .box{width:600px}
+#help td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}#help td:first-child{white-space:nowrap;width:150px}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="pages"><a href="/?bucket=review" id="toLabel">標註</a><a class="on" id="tabDish">品項</a><a id="tabColor">盤色</a></div>
+    <div id="stat"></div>
+    <div class="right">
+      <button class="ghost" id="bHelp" title="操作說明">?</button>
+      <button id="bUndo" title="復原（Ctrl+Z）">復原</button>
+      <button id="bRefresh" title="用剛剛命名的資料重新猜、重新分群">重新猜</button>
+    </div>
+  </header>
+  <aside id="left">
+    <div class="top">
+      <input id="q" type="text" placeholder="搜尋菜名…（/）">
+      <button id="bNew">＋ 新菜</button>
+    </div>
+    <div id="menu"></div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div id="band"></div>
+<div id="pv"></div>
+<div id="toast"></div>
+<div id="bar"><span id="barN"></span><button id="bbName">取名字…（Enter）</button><button id="bbOk">猜的對（空白鍵）</button>
+  <button id="bbNone">不是菜（X）</button><button id="bbColorOk">盤色沒問題</button><button id="bbClear">取消選取（Esc）</button>
+  <span class="hint">點左邊菜名或按數字鍵 = 搬到那道菜</span></div>
+<div id="loading"><div id="ldMsg">讀取中…</div><div class="pb"><i id="ldBar"></i></div><div id="ldSub" style="color:#888;font-size:12px"></div></div>
+<div class="dlg" id="picker"><div class="box">
+  <h3 id="pkTitle">取名字</h3>
+  <input type="text" id="pkQ" placeholder="輸入菜名，例如：鮭魚握（2 貫）">
+  <div id="pkList"></div>
+  <div class="btns"><button id="pkCancel">取消</button></div>
+</div></div>
+<div class="dlg" id="help"><div class="box">
+  <h3>品項頁操作說明</h3>
+  <table>
+    <tr><td>排序</td><td>最需要你處理的在最上面：盤色對不上 → 未命名的群 → 系統猜但不確定 → 系統很有把握（收合）</td></tr>
+    <tr><td>選取</td><td>點一下＝選這張；<kbd>Ctrl</kbd>＋點＝加選；<kbd>Shift</kbd>＋點＝連續選；在空白處拖曳＝框選</td></tr>
+    <tr><td>整群取名字</td><td>群標題的「取名字…」→ 輸入幾個字搜尋菜單 → <kbd>Enter</kbd>。新菜名直接打，會自動加進菜單</td></tr>
+    <tr><td>搬到某道菜</td><td>選起來 → 點左邊的菜名，或按數字鍵 <kbd>1</kbd>～<kbd>9</kbd>（左邊菜名前的數字）</td></tr>
+    <tr><td><kbd>Enter</kbd></td><td>替選起來的取名字</td></tr>
+    <tr><td><kbd>空白鍵</kbd></td><td>系統猜的對：選起來的照猜的收下</td></tr>
+    <tr><td><kbd>X</kbd></td><td>不是菜（碎片、盤緣、其實是空盤）</td></tr>
+    <tr><td><kbd>Ctrl</kbd>+<kbd>Z</kbd></td><td>復原（批次操作也可以）</td></tr>
+    <tr><td>滑鼠停在縮圖上</td><td>放大；按住 <kbd>Alt</kbd> 看整張原圖中這盤的位置</td></tr>
+    <tr><td>雙擊縮圖</td><td>到「標註」頁修這一盤的輪廓，修完按空白鍵自動回來</td></tr>
+    <tr><td>×3</td><td>同一盤被連拍了 3 次，合成一張；命名一次，整組都套用</td></tr>
+    <tr><td>左邊菜單</td><td>點一下＝看這道菜所有已確認的盤；右鍵＝改名／刪除；把一道菜拖到另一道上＝合併。⚠＝張數不夠訓練</td></tr>
+    <tr><td>重新猜</td><td>命名一些之後按，系統會用你剛命名的資料重新猜剩下的</td></tr>
+    <tr><td>盤色</td><td>上方「盤色」分頁：系統依顏色把盤子分群，替每種顏色取一次名字（例如「綠盤 40 元」）</td></tr>
+  </table>
+  <p style="color:#888;margin-bottom:0">所有修改直接存回標註檔。按任意處關閉。</p>
+</div></div>
+<div id="ctx"></div>
+
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const qs = new URLSearchParams(location.search);
+const api = async (url, body) => {
+  const r = await fetch(url, body ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)} : {});
+  return r.json();
+};
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"}[c]));
+function toast(msg, ms = 2400) { const t = $("#toast"); t.textContent = msg; t.style.opacity = 1; clearTimeout(t._h); t._h = setTimeout(() => t.style.opacity = 0, ms); }
+
+let V = null, MENU = {dishes: [], colors: []};
+let mode = "dish";               // dish | color
+let filterDish = null;           // 左邊點了某道菜 → 只看這道菜
+let collapsed = {};              // 區塊收合
+let sel = new Set(), lastClick = null, focusSec = null;
+let undoS = [], changedSince = 0;
+const NONE = "_none";
+
+function dishName(id) { if (id === NONE) return "不是菜／空盤"; const d = MENU.dishes.find(d => d.id === id); return d ? d.name : id; }
+function colorOf(id) { return (MENU.colors || []).find(c => c.id === id); }
+function labToRgb(lab) {          // OpenCV 8-bit Lab → CSS 顏色
+  if (!lab) return "#ccc";
+  const L = lab[0] / 2.55, a = lab[1] - 128, b = lab[2] - 128;
+  let y = (L + 16) / 116, x = a / 500 + y, z = y - b / 200;
+  const f = t => t ** 3 > 0.008856 ? t ** 3 : (t - 16 / 116) / 7.787;
+  x = 0.95047 * f(x); y = f(y); z = 1.08883 * f(z);
+  let r = x * 3.2406 + y * -1.5372 + z * -0.4986, g = x * -0.9689 + y * 1.8758 + z * 0.0415, bb = x * 0.0557 + y * -0.2040 + z * 1.0570;
+  const c = v => Math.round(255 * Math.min(1, Math.max(0, v > 0.0031308 ? 1.055 * v ** (1 / 2.4) - 0.055 : 12.92 * v)));
+  return `rgb(${c(r)},${c(g)},${c(bb)})`;
+}
+
+// ---------------- 讀取 ----------------
+async function load(refresh) {
+  $("#loading").style.display = "flex";
+  for (;;) {
+    let r;
+    try { r = await api("/api/dish/view" + (refresh ? "?refresh=1" : "")); } catch (e) { $("#ldMsg").textContent = "連不到標註工具，請從主控台重新打開"; return; }
+    refresh = false;
+    if (r.error) { $("#ldMsg").textContent = "出錯了：" + r.error; return; }
+    if (!r.building) { V = r.view; MENU = r.menu; break; }
+    const p = r.progress || {}, st = {scan: "檢查標註檔", embed: "計算每盤菜的特徵（第一次比較久，約 3 分鐘）", view: "分群中", load: "準備中"}[p.stage] || "讀取中";
+    $("#ldMsg").textContent = st + "…";
+    $("#ldSub").textContent = p.total ? `${p.done} / ${p.total}` : "";
+    $("#ldBar").style.width = p.total ? (100 * p.done / p.total) + "%" : "10%";
+    await new Promise(res => setTimeout(res, 700));
+  }
+  $("#loading").style.display = "none";
+  changedSince = 0; sel.clear();
+  renderAll();
+}
+
+// ---------------- 畫面 ----------------
+function renderAll() { renderStat(); renderMenu(); renderMain(); renderBar(); }
+
+function renderStat() {
+  if (!V) return;
+  const c = V.counts || {};
+  const todo = V.sections.filter(s => ["suspect", "unnamed", "unsure"].includes(s.kind)).reduce((n, s) => n + s.units.length, 0);
+  const groups = V.sections.filter(s => s.kind === "unnamed" && s.units.length).length;
+  $("#stat").innerHTML = (todo ? `<b>待確認 ${todo}</b>` : "都處理好了 ✓") +
+    ` · 未命名 ${groups} 群 · 已命名 ${MENU.dishes.length} 道 · 有菜的盤子 ${c.plates || 0}` +
+    ` · 門檻 ${V.thr}${V.cover != null ? `（自動算出：可自動收 ${Math.round(V.cover * 100)}%）` : "（命名多一點會自動調整）"}` +
+    (changedSince ? ` · <span style="color:#1c7ed6">已改 ${changedSince} 盤，按「重新猜」更新</span>` : "");
+  $("#bUndo").disabled = !undoS.length;
+}
+
+let visibleMenu = [];
+function renderMenu() {
+  const q = $("#q").value.trim().toLowerCase();
+  const items = (V ? V.menu : []).map(m => Object.assign({}, m, {name: dishName(m.id)}))
+    .filter(m => !q || m.name.toLowerCase().includes(q));
+  // 加上本地剛新增、view 裡還沒有的菜
+  MENU.dishes.forEach(d => { if (!items.some(m => m.id === d.id) && (!q || d.name.toLowerCase().includes(q))) items.push({id: d.id, name: d.name, count: 0, units: 0, low: true}); });
+  items.sort((a, b) => a.name.localeCompare(b.name, "zh-Hant"));
+  visibleMenu = items;
+  const noneN = (V && V.byDish[NONE] || []).length;
+  $("#menu").innerHTML =
+    `<div class="mi ${filterDish === null ? "on" : ""}" data-all="1"><span class="k"></span><span class="n">全部（要處理的）</span></div>` +
+    `<div class="mhead">菜單 ${MENU.dishes.length} 道</div>` +
+    items.map((m, i) => {
+      const col = m.color && colorOf(m.color);
+      return `<div class="mi ${filterDish === m.id ? "on" : ""}" data-id="${m.id}" draggable="true" title="${esc(m.name)}：${m.count} 張可訓練${col ? "，通常是" + esc(col.name) : ""}">
+        <span class="k">${i < 9 ? i + 1 : ""}</span>${col ? `<span class="dot" style="background:${labToRgb(col.lab)}"></span>` : ""}
+        <span class="n">${esc(m.name)}</span><span class="c">${m.count}</span>${m.low ? `<span class="w" title="少於訓練需要的張數">⚠</span>` : ""}</div>`;
+    }).join("") +
+    `<div class="mhead">其他</div><div class="mi ${filterDish === NONE ? "on" : ""}" data-id="${NONE}"><span class="k">X</span><span class="n">不是菜／空盤</span><span class="c">${noneN}</span></div>`;
+  document.querySelectorAll("#menu .mi").forEach(el => {
+    el.onclick = () => {
+      if (el.dataset.all) { filterDish = null; renderAll(); return; }
+      const id = el.dataset.id;
+      if (sel.size) assignSel(id); else { filterDish = filterDish === id ? null : id; renderAll(); $("#main").scrollTop = 0; }
+    };
+    if (el.dataset.id && el.dataset.id !== NONE) {
+      el.oncontextmenu = e => { e.preventDefault(); menuCtx(e, el.dataset.id); };
+      el.ondragstart = e => e.dataTransfer.setData("text/dish", el.dataset.id);
+      el.ondragover = e => { e.preventDefault(); el.classList.add("drop"); };
+      el.ondragleave = () => el.classList.remove("drop");
+      el.ondrop = e => { e.preventDefault(); el.classList.remove("drop"); const src = e.dataTransfer.getData("text/dish"); if (src && src !== el.dataset.id) mergeDish(src, el.dataset.id); };
+    }
+  });
+}
+
+function thumbHtml(uid) {
+  const u = V.units[uid]; if (!u) return "";
+  const n = u.members.length;
+  const g = u.dish ? "" : (u.guess ? `${dishName(u.guess)} ${Math.round(u.conf * 100)}` : "");
+  const col = u.color && colorOf(u.color);
+  return `<div class="th ${sel.has(uid) ? "sel" : ""} ${u.sharp < (V.minSharp || 0) ? "blur" : ""}" data-u="${esc(uid)}">
+    <img loading="lazy" src="/thumb?g=${u.thumb}">${n > 1 ? `<span class="x">×${n}</span>` : ""}
+    ${u.pieces > 1 ? `<span class="p">${u.pieces} 塊</span>` : ""}${g ? `<span class="g">${esc(g)}</span>` : ""}
+    ${col ? `<span class="cd" style="background:${labToRgb(col.lab)}" title="${esc(col.name)}"></span>` : ""}</div>`;
+}
+
+function sectionsToShow() {
+  if (filterDish !== null) {
+    const us = (V.byDish[filterDish] || []);
+    return [{kind: "dish", title: dishName(filterDish), units: us, key: "dish:" + filterDish}];
+  }
+  return V.sections.map((s, i) => Object.assign({key: s.kind + ":" + s.title}, s));
+}
+
+function renderMain() {
+  const main = $("#main");
+  if (mode === "color") return renderColors();
+  if (!V) return;
+  const secs = sectionsToShow().filter(s => s.units.length);
+  if (!secs.length) {
+    main.innerHTML = filterDish !== null ? `<div class="empty">「${esc(dishName(filterDish))}」還沒有確認過的盤子</div>`
+      : `<div class="empty">都處理好了 ✓<br>錄新的影片、切圖之後，新的盤子會出現在這裡。</div>`;
+    return;
+  }
+  main.innerHTML = secs.map(s => {
+    const n = s.units.reduce((a, uid) => a + (V.units[uid] ? V.units[uid].members.length : 0), 0);
+    const isC = collapsed[s.key] ?? (s.kind === "sure");
+    let btn = "";
+    if (s.kind === "unnamed") btn = `<button data-act="name">取名字…</button><button data-act="none">都不是菜</button>`;
+    if (s.kind === "unsure" || s.kind === "sure") btn = `<button class="primary" data-act="ok">全部對</button><button data-act="name">都改成…</button><button data-act="open">${isC ? "逐一看" : "收起"}</button>`;
+    if (s.kind === "suspect") btn = `<button data-act="colorok">都沒問題</button>`;
+    if (s.kind === "dish") btn = `<button data-act="name">都改成…</button>`;
+    const sub = {suspect: "品項的盤色和平常不一樣，可能標錯", unnamed: "系統沒看過，取一次名字，整群套用；混到別的先選起來搬走",
+      unsure: "相似度沒過門檻，請確認", sure: "相似度過門檻，看一眼沒問題就按全部對", dish: "已確認的盤子；選起來可以搬到別道菜"}[s.kind];
+    return `<section class="sec ${s.kind}" data-key="${esc(s.key)}">
+      <div class="sh"><span class="t" data-act="fold"><span class="arr">${isC ? "▸" : "▾"}</span>${esc(s.title)}</span>
+        <span class="m">${s.units.length} 張（${n} 盤）· ${sub}</span><span class="b">${btn}</span></div>
+      ${isC ? "" : `<div class="grid">${s.units.map(thumbHtml).join("")}</div>`}</section>`;
+  }).join("");
+  main.querySelectorAll(".sec").forEach(el => {
+    const s = secs.find(x => x.key === el.dataset.key);
+    el.querySelectorAll("[data-act]").forEach(b => b.onclick = e => { e.stopPropagation(); secAction(s, b.dataset.act); });
+  });
+}
+
+function renderBar() {
+  const b = $("#bar");
+  if (!sel.size || mode !== "dish") { b.style.display = "none"; return; }
+  const plates = [...sel].reduce((a, uid) => a + (V.units[uid] ? V.units[uid].members.length : 0), 0);
+  $("#barN").textContent = `已選 ${sel.size} 張（${plates} 盤）`;
+  const anyGuess = [...sel].some(uid => V.units[uid] && !V.units[uid].dish && V.units[uid].guess);
+  $("#bbOk").style.display = anyGuess ? "" : "none";
+  $("#bbColorOk").style.display = [...sel].some(uid => V.units[uid] && V.units[uid].why) ? "" : "none";
+  b.style.display = "flex";
+}
+
+// ---------------- 動作（都可以復原） ----------------
+function unitsWhere(uids) { return uids.map(u => V.units[u]).filter(Boolean); }
+
+async function applyChanges(changes, label) {
+  // changes: [{uid, dish}]；記下原本的，給復原用
+  const undo = [], payload = [];
+  for (const c of changes) {
+    const u = V.units[c.uid]; if (!u) continue;
+    undo.push({uid: c.uid, dish: u.dish || null, sec: findSection(c.uid)});
+    u.members.forEach(k => payload.push({key: k, dish: c.dish}));
+  }
+  if (!payload.length) return;
+  const r = await api("/api/dish/assign", {changes: payload});
+  if (!r.ok) { toast("存檔失敗：" + (r.msg || ""), 4000); return; }
+  undoS.push({type: "assign", items: undo, label});
+  for (const c of changes) moveLocal(c.uid, c.dish);
+  changedSince += payload.length;
+  sel.clear(); renderAll();
+  toast(`${label}（${payload.length} 盤）　Ctrl+Z 復原`);
+}
+
+function findSection(uid) {
+  for (const s of V.sections) { const i = s.units.indexOf(uid); if (i >= 0) return {key: s.kind + ":" + s.title, i}; }
+  return null;
+}
+function moveLocal(uid, dish, restoreSec) {
+  const u = V.units[uid];
+  const old = u.dish;
+  if (old) { V.byDish[old] = (V.byDish[old] || []).filter(x => x !== uid); bumpMenu(old, -u.members.length); }
+  V.sections.forEach(s => s.units = s.units.filter(x => x !== uid));
+  u.dish = dish || null;
+  if (dish) { (V.byDish[dish] = V.byDish[dish] || []).push(uid); bumpMenu(dish, u.members.length); u.why = null; }
+  else if (restoreSec) {
+    const s = V.sections.find(s => s.kind + ":" + s.title === restoreSec.key);
+    if (s) s.units.splice(Math.min(restoreSec.i, s.units.length), 0, uid);
+  }
+}   // 空掉的區塊留著（畫面上不顯示），復原時才放得回去
+
+function bumpMenu(id, n) {
+  if (id === NONE) return;
+  let m = V.menu.find(m => m.id === id);
+  if (!m) { m = {id, name: dishName(id), count: 0, units: 0, low: true}; V.menu.push(m); }
+  m.count = Math.max(0, m.count + n); m.low = m.count < (V.minImages || 30);
+}
+
+async function undo() {
+  const a = undoS.pop(); if (!a) { toast("沒有可以復原的"); return; }
+  if (a.type === "assign") {
+    const payload = [];
+    a.items.forEach(it => V.units[it.uid].members.forEach(k => payload.push({key: k, dish: it.dish})));
+    await api("/api/dish/assign", {changes: payload});
+    a.items.forEach(it => moveLocal(it.uid, it.dish, it.sec));
+    changedSince = Math.max(0, changedSince - payload.length);
+  } else if (a.type === "colorok") {
+    const keys = []; a.uids.forEach(uid => V.units[uid].members.forEach(k => keys.push(k)));
+    await api("/api/dish/color_ok", {keys, value: false});
+    a.uids.forEach(uid => { V.units[uid].why = "盤色和品項對不上"; V.units[uid].color_ok = false; });
+    let s = V.sections.find(s => s.kind === "suspect");
+    if (!s) { s = {kind: "suspect", title: "盤色和品項對不上", units: []}; V.sections.unshift(s); }
+    a.uids.forEach(uid => { if (!s.units.includes(uid)) s.units.push(uid); });
+  }
+  renderAll(); toast("已復原：" + a.label);
+}
+
+async function colorOk(uids) {
+  const keys = []; uids.forEach(uid => V.units[uid].members.forEach(k => keys.push(k)));
+  await api("/api/dish/color_ok", {keys, value: true});
+  uids.forEach(uid => { V.units[uid].why = null; });
+  V.sections.forEach(s => { if (s.kind === "suspect") s.units = s.units.filter(x => !uids.includes(x)); });
+  undoS.push({type: "colorok", uids, label: "盤色沒問題"});
+  sel.clear(); renderAll();
+}
+
+function assignSel(dish) {
+  const uids = [...sel];
+  applyChanges(uids.map(uid => ({uid, dish})), `已改成「${dishName(dish)}」`);
+}
+function okSel(uids) {
+  const ch = uids.map(uid => V.units[uid]).filter(u => u && !u.dish && u.guess).map(u => ({uid: u.id, dish: u.guess}));
+  if (!ch.length) { toast("選起來的沒有系統猜的品項"); return; }
+  applyChanges(ch, "照系統猜的收下");
+}
+
+function secAction(s, act) {
+  if (act === "fold" || act === "open") { collapsed[s.key] = !(collapsed[s.key] ?? (s.kind === "sure")); renderMain(); return; }
+  focusSec = s;
+  if (act === "name") pick(`替「${s.title}」的 ${s.units.length} 張取名字`, id => applyChanges(s.units.map(uid => ({uid, dish: id})), `已命名為「${dishName(id)}」`));
+  if (act === "none") applyChanges(s.units.map(uid => ({uid, dish: NONE})), "標成不是菜");
+  if (act === "ok") okSel(s.units.slice());
+  if (act === "colorok") colorOk(s.units.slice());
+}
+
+// ---------------- 菜單：新增、改名、合併、刪除 ----------------
+async function addDish(name) {
+  const r = await api("/api/dish/menu", {op: "add", name});
+  if (!r.ok) { toast(r.msg, 3000); return null; }
+  MENU = r.menu; return r.dish.id;
+}
+function menuCtx(e, id) {
+  const c = $("#ctx");
+  c.innerHTML = `<div data-a="rename">改名…</div><div data-a="delete">刪除（沒有盤子時）</div>`;
+  c.style.left = e.clientX + "px"; c.style.top = e.clientY + "px"; c.style.display = "block";
+  c.querySelectorAll("div").forEach(d => d.onclick = async () => {
+    c.style.display = "none";
+    if (d.dataset.a === "rename") {
+      const name = prompt("新的菜名（所有已標的盤子會一起改）", dishName(id));
+      if (!name || !name.trim()) return;
+      const r = await api("/api/dish/menu", {op: "rename", id, name: name.trim()});
+      if (!r.ok) { toast(r.msg, 3500); return; }
+      MENU = r.menu; renderAll(); toast("已改名");
+    } else {
+      const r = await api("/api/dish/menu", {op: "delete", id});
+      if (!r.ok) { toast(r.msg, 3500); return; }
+      MENU = r.menu; V.menu = V.menu.filter(m => m.id !== id); if (filterDish === id) filterDish = null; renderAll();
+    }
+  });
+}
+async function mergeDish(src, dst) {
+  if (!confirm(`把「${dishName(src)}」合併到「${dishName(dst)}」？\n「${dishName(src)}」的所有盤子會改成「${dishName(dst)}」，菜單上的「${dishName(src)}」會刪掉。\n（合併不能用 Ctrl+Z 復原）`)) return;
+  const r = await api("/api/dish/menu", {op: "merge", src, dst});
+  if (!r.ok) { toast(r.msg, 3500); return; }
+  MENU = r.menu;
+  (V.byDish[src] || []).slice().forEach(uid => moveLocal(uid, dst));
+  V.menu = V.menu.filter(m => m.id !== src);
+  if (filterDish === src) filterDish = dst;
+  renderAll(); toast(`已合併（${r.n} 盤）`);
+}
+
+// ---------------- 取名字對話框 ----------------
+let pkCb = null, pkIdx = 0, pkOpts = [];
+function pick(title, cb) {
+  pkCb = cb; $("#pkTitle").textContent = title; $("#pkQ").value = ""; pkIdx = 0; renderPick();
+  $("#picker").style.display = "flex"; setTimeout(() => $("#pkQ").focus(), 20);
+}
+function renderPick() {
+  const q = $("#pkQ").value.trim();
+  const ql = q.toLowerCase();
+  pkOpts = MENU.dishes.filter(d => !ql || d.name.toLowerCase().includes(ql)).map(d => ({id: d.id, name: d.name}));
+  pkOpts.sort((a, b) => (a.name.toLowerCase() === ql ? -1 : 0) - (b.name.toLowerCase() === ql ? -1 : 0) || a.name.localeCompare(b.name, "zh-Hant"));
+  if (q && !MENU.dishes.some(d => d.name === q)) pkOpts.push({id: null, name: q, isNew: true});
+  pkOpts.push({id: NONE, name: "不是菜／空盤"});
+  pkIdx = Math.min(pkIdx, pkOpts.length - 1);
+  $("#pkList").innerHTML = pkOpts.map((o, i) => `<div class="${i === pkIdx ? "on" : ""}" data-i="${i}">${o.isNew ? "＋ 新菜：" : ""}${esc(o.name)}${o.isNew ? "<small>（加進菜單）</small>" : ""}</div>`).join("");
+  $("#pkList").querySelectorAll("div").forEach(d => d.onclick = () => { pkIdx = +d.dataset.i; pickDone(); });
+}
+async function pickDone() {
+  const o = pkOpts[pkIdx]; if (!o) return;
+  $("#picker").style.display = "none";
+  let id = o.id;
+  if (o.isNew) { id = await addDish(o.name); if (!id) return; }
+  const cb = pkCb; pkCb = null; cb && cb(id);
+}
+$("#pkQ").oninput = () => { pkIdx = 0; renderPick(); };
+$("#pkQ").onkeydown = e => {
+  if (e.key === "ArrowDown") { pkIdx = Math.min(pkIdx + 1, pkOpts.length - 1); renderPick(); e.preventDefault(); }
+  else if (e.key === "ArrowUp") { pkIdx = Math.max(pkIdx - 1, 0); renderPick(); e.preventDefault(); }
+  else if (e.key === "Enter") { e.preventDefault(); pickDone(); }
+  else if (e.key === "Escape") { $("#picker").style.display = "none"; }
+  e.stopPropagation();
+};
+$("#pkCancel").onclick = () => $("#picker").style.display = "none";
+$("#bNew").onclick = () => pick("新增菜名", id => { renderAll(); toast(`已加進菜單：${dishName(id)}`); });
+
+// ---------------- 選取（點、Ctrl、Shift、框選） ----------------
+function allVisibleUids() { return [...document.querySelectorAll("#main .th")].map(e => e.dataset.u); }
+$("#main").addEventListener("mousedown", e => {
+  if (e.button !== 0 || mode !== "dish") return;
+  const th = e.target.closest(".th");
+  if (th) {
+    const uid = th.dataset.u;
+    if (e.shiftKey && lastClick) {
+      const all = allVisibleUids(), a = all.indexOf(lastClick), b = all.indexOf(uid);
+      if (a >= 0 && b >= 0) all.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(u => sel.add(u));
+    } else if (e.ctrlKey || e.metaKey) { sel.has(uid) ? sel.delete(uid) : sel.add(uid); }
+    else { sel.clear(); sel.add(uid); }
+    lastClick = uid;
+    document.querySelectorAll("#main .th").forEach(t => t.classList.toggle("sel", sel.has(t.dataset.u)));
+    renderBar();
+    return;
+  }
+  if (e.target.closest("button,.sh")) return;
+  const x0 = e.clientX, y0 = e.clientY, add = e.ctrlKey || e.shiftKey, base = new Set(add ? sel : []);
+  const band = $("#band"); let moved = false;
+  const mv = ev => {
+    const x1 = ev.clientX, y1 = ev.clientY;
+    if (!moved && Math.hypot(x1 - x0, y1 - y0) < 5) return;
+    moved = true;
+    const L = Math.min(x0, x1), T = Math.min(y0, y1), R = Math.max(x0, x1), B = Math.max(y0, y1);
+    Object.assign(band.style, {display: "block", left: L + "px", top: T + "px", width: (R - L) + "px", height: (B - T) + "px"});
+    sel = new Set(base);
+    document.querySelectorAll("#main .th").forEach(t => {
+      const r = t.getBoundingClientRect();
+      if (r.right > L && r.left < R && r.bottom > T && r.top < B) sel.add(t.dataset.u);
+      t.classList.toggle("sel", sel.has(t.dataset.u));
+    });
+    renderBar();
+  };
+  const up = () => {
+    document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up);
+    band.style.display = "none";
+    if (!moved && !add) { sel.clear(); document.querySelectorAll("#main .th.sel").forEach(t => t.classList.remove("sel")); renderBar(); }
+  };
+  document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+});
+$("#main").addEventListener("dblclick", e => {
+  const th = e.target.closest(".th"); if (!th) return;
+  const u = V.units[th.dataset.u];
+  const gid = u.members[0].split("#").pop();
+  location.href = `/?bucket=${encodeURIComponent(u.bucket)}&item=${encodeURIComponent(u.rel)}&group=${encodeURIComponent(gid)}&back=dish`;
+});
+
+// ---------------- 放大預覽（Alt：看原圖位置） ----------------
+let pvUid = null, altDown = false;
+$("#main").addEventListener("mousemove", e => {
+  const th = e.target.closest(".th");
+  if (!th) { hidePv(); return; }
+  if (pvUid !== th.dataset.u || $("#pv")._alt !== altDown) showPv(th.dataset.u, e.altKey);
+  placePv(e);
+});
+$("#main").addEventListener("mouseleave", hidePv);
+function hidePv() { pvUid = null; $("#pv").style.display = "none"; }
+function placePv(e) {
+  const p = $("#pv"), w = p.offsetWidth || 260, h = p.offsetHeight || 260;
+  let x = e.clientX + 18, y = e.clientY + 18;
+  if (x + w > innerWidth - 8) x = e.clientX - w - 18;
+  if (y + h > innerHeight - 8) y = Math.max(8, innerHeight - h - 8);
+  p.style.left = x + "px"; p.style.top = y + "px";
+}
+async function showPv(uid, alt) {
+  pvUid = uid; const u = V.units[uid], p = $("#pv"); p._alt = alt;
+  const cap = `${u.dish ? dishName(u.dish) : (u.guess ? "系統猜：" + dishName(u.guess) + `（相似度 ${u.conf}）` : "未命名")} · ${u.session} · ${u.members.length} 盤${u.pieces > 1 ? " · " + u.pieces + " 塊菜" : ""}${u.why ? " · ⚠ " + u.why : ""}<br>按住 Alt 看原圖位置 · 雙擊去修輪廓`;
+  if (!alt) { p.innerHTML = `<img src="/thumb?g=${u.thumb}" style="width:260px"><div class="cap">${esc(cap).replace(/&lt;br&gt;/g, "<br>")}</div>`; p.style.display = "block"; return; }
+  const gid = u.members[0].split("#").pop();
+  const r = await api(`/api/item?id=${encodeURIComponent(u.rel)}&bucket=${encodeURIComponent(u.bucket)}`);
+  if (pvUid !== uid) return;
+  const im = new Image();
+  im.onload = () => {
+    if (pvUid !== uid) return;
+    const s = Math.min(520 / im.width, 400 / im.height), cv = document.createElement("canvas");
+    cv.width = im.width * s; cv.height = im.height * s;
+    const c = cv.getContext("2d"); c.drawImage(im, 0, 0, cv.width, cv.height);
+    (r.data.shapes || []).forEach(sh => {
+      if (String(sh.group_id) !== gid || (sh.points || []).length < 3) return;
+      c.beginPath(); sh.points.forEach(([x, y], i) => i ? c.lineTo(x * s, y * s) : c.moveTo(x * s, y * s)); c.closePath();
+      c.lineWidth = 2; c.strokeStyle = sh.label === "food" ? "#fab005" : "#1c7ed6"; c.stroke();
+    });
+    p.innerHTML = ""; p.appendChild(cv);
+    const d = document.createElement("div"); d.className = "cap"; d.textContent = u.rel; p.appendChild(d);
+    p.style.display = "block";
+  };
+  im.src = `/img?id=${encodeURIComponent(u.rel)}`;
+}
+
+// ---------------- 盤色 ----------------
+function renderColors() {
+  const main = $("#main");
+  if (!V) return;
+  const named = MENU.colors || [];
+  const cnt = {}; (V.colors || []).forEach(c => cnt[c.id] = c.count);
+  main.innerHTML = `<div class="sec"><div class="sh"><span class="t">已命名的盤色</span><span class="m">盤子依顏色自動歸類；之後用來檢查品項有沒有標錯（同一道菜通常是同一種盤子）</span></div>
+    ${named.length ? named.map(c => `<div class="cg"><span class="sw" style="background:${labToRgb(c.lab)}"></span>
+      <b style="width:160px">${esc(c.name)}</b><span class="m" style="color:#888">${cnt[c.id] || 0} 盤</span>
+      <span style="margin-left:auto;display:flex;gap:6px"><button data-ren="${c.id}">改名</button><button data-del="${c.id}">刪除</button></span></div>`).join("")
+      : `<div class="empty" style="padding:16px">還沒有。替下面的顏色取名字，例如「綠盤 40 元」。</div>`}</div>
+    <div class="sec"><div class="sh"><span class="t" style="color:var(--alert)">還沒命名的顏色</span><span class="m">每一列是系統分出的一種顏色。取名字＝記住這個顏色；兩列其實同色就取同一個名字</span></div>
+    ${(V.colorGroups || []).length ? V.colorGroups.map((g, i) => `<div class="cg"><span class="sw" style="background:${labToRgb(g.lab)}"></span>
+      <div class="smp">${g.samples.map(s => `<img src="/thumb?g=${s}">`).join("")}</div>
+      <span class="m" style="color:#888;width:60px">${g.count} 盤</span>
+      <input type="text" data-cg="${i}" placeholder="名字，例如 綠盤 40 元" list="colorNames"><button data-cgok="${i}">取名字</button></div>`).join("")
+      : `<div class="empty" style="padding:16px">所有盤子的顏色都有名字了 ✓</div>`}</div>
+    <datalist id="colorNames">${named.map(c => `<option value="${esc(c.name)}">`).join("")}</datalist>`;
+  main.querySelectorAll("[data-cgok]").forEach(b => b.onclick = () => nameColor(+b.dataset.cgok));
+  main.querySelectorAll("input[data-cg]").forEach(inp => inp.onkeydown = e => { e.stopPropagation(); if (e.key === "Enter") nameColor(+inp.dataset.cg); });
+  main.querySelectorAll("[data-ren]").forEach(b => b.onclick = async () => {
+    const c = named.find(c => c.id === b.dataset.ren); const name = prompt("新名字", c.name); if (!name) return;
+    const r = await api("/api/dish/menu", {op: "color_rename", id: c.id, name}); MENU = r.menu; renderColors();
+  });
+  main.querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    if (!confirm("刪除這個盤色？（盤子本身不受影響，只是不再用它檢查）")) return;
+    const r = await api("/api/dish/menu", {op: "color_delete", id: b.dataset.del}); MENU = r.menu; load(true);
+  });
+}
+async function nameColor(i) {
+  const g = V.colorGroups[i], name = document.querySelector(`input[data-cg="${i}"]`).value.trim();
+  if (!name) { toast("請輸入名字"); return; }
+  const r = await api("/api/dish/menu", {op: "color_add", name, lab: g.lab});
+  if (!r.ok) { toast(r.msg, 3000); return; }
+  MENU = r.menu; toast(`已記住「${name}」，重新歸類中…`);
+  await load(true); setMode("color");
+}
+function setMode(m) {
+  mode = m; $("#tabDish").classList.toggle("on", m === "dish"); $("#tabColor").classList.toggle("on", m === "color");
+  sel.clear(); renderAll();
+}
+$("#tabDish").onclick = () => setMode("dish");
+$("#tabColor").onclick = () => setMode("color");
+
+// ---------------- 按鈕、鍵盤 ----------------
+$("#bbName").onclick = () => pick(`替選起來的 ${sel.size} 張取名字`, id => assignSel(id));
+$("#bbOk").onclick = () => okSel([...sel]);
+$("#bbNone").onclick = () => assignSel(NONE);
+$("#bbColorOk").onclick = () => colorOk([...sel].filter(uid => V.units[uid] && V.units[uid].why));
+$("#bbClear").onclick = () => { sel.clear(); renderAll(); };
+$("#bUndo").onclick = undo;
+$("#bRefresh").onclick = () => load(true);
+$("#bHelp").onclick = () => $("#help").style.display = "flex";
+$("#help").onclick = () => $("#help").style.display = "none";
+$("#q").oninput = renderMenu;
+$("#q").onkeydown = e => { e.stopPropagation(); if (e.key === "Escape") { $("#q").value = ""; renderMenu(); $("#q").blur(); } };
+document.addEventListener("click", e => { if (!e.target.closest("#ctx")) $("#ctx").style.display = "none"; });
+document.addEventListener("keydown", e => {
+  if (e.key === "Alt") { altDown = true; e.preventDefault(); if (pvUid) showPv(pvUid, true); return; }
+  if ($("#picker").style.display === "flex" || e.target.tagName === "INPUT") return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+  if (e.ctrlKey && e.key.toLowerCase() === "a" && mode === "dish") { e.preventDefault(); allVisibleUids().forEach(u => sel.add(u)); renderAll(); return; }
+  if (e.key === "/") { e.preventDefault(); $("#q").focus(); return; }
+  if (e.key === "Escape") { sel.clear(); renderAll(); $("#help").style.display = "none"; return; }
+  if (mode !== "dish" || !sel.size) {
+    if (e.key === " " && focusSec && ["unsure", "sure"].includes(focusSec.kind)) { e.preventDefault(); }
+    return;
+  }
+  if (e.key === "Enter") { e.preventDefault(); $("#bbName").click(); }
+  else if (e.key === " ") { e.preventDefault(); okSel([...sel]); }
+  else if (e.key.toLowerCase() === "x" || e.key === "Delete") { e.preventDefault(); assignSel(NONE); }
+  else if (/^[1-9]$/.test(e.key)) { const m = visibleMenu[+e.key - 1]; if (m) assignSel(m.id); }
+});
+document.addEventListener("keyup", e => { if (e.key === "Alt") { altDown = false; if (pvUid) showPv(pvUid, false); } });
+setInterval(() => fetch("/api/ping").catch(() => {}), 10000);    // 讓伺服器知道頁面還開著
+
+load(qs.get("refresh") === "1");
+</script>
+</body>
+</html>

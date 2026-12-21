@@ -99,6 +99,23 @@ def write_log(cfg, key, entry):
     log_path(cfg).write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def promote_dish(cfg, new: Path, hist: Path):
+    """同一次訓練有品項模型（dish_best.pt）就一起換；沒有就沿用舊的（本機用圖庫比對）。"""
+    src = new.parent / "dish_best.pt"
+    if not src.exists():
+        print("這次訓練沒有品項模型（菜的張數還不夠），品項先用圖庫比對。")
+        return
+    md = Path(cfg["models_dir"])
+    cur = md / "current_dish.pt"
+    if cur.exists():
+        n = len(list(hist.glob("v*_dish_*.pt"))) + 1
+        shutil.move(str(cur), hist / f"v{n:03d}_dish_{datetime.now():%Y%m%d}.pt")
+    shutil.copy2(src, cur)
+    if (new.parent / "menu.yaml").exists():
+        shutil.copy2(new.parent / "menu.yaml", md / "current_dish_menu.yaml")
+    print(f"已換上品項模型：{cur}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("new_model", nargs="?", help="不填 = 自動抓最新的 best.pt")
@@ -153,6 +170,7 @@ def main():
         print(f"舊模型備份：{backup}")
     shutil.copy2(new, cur)
     print(f"已換上新模型：{cur}\n  來源：{new}")
+    promote_dish(cfg, new, hist)
     write_log(cfg, key, {"file": str(new), "time": f"{datetime.now():%Y-%m-%d %H:%M}", "result": "promoted"})
     guard_production(cfg, cur)
 

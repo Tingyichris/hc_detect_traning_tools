@@ -18,3 +18,4 @@ config/*_preview.jpg
 
 # ---- 本機狀態 ----
 models/promote_log.json
+models/current_dish_menu.yaml

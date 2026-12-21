@@ -283,6 +283,9 @@ class App(tk.Tk):
             ("conf_high", "送審信心門檻", c.get("conf_high"), "低於這個值就送審（0～1）"),
             ("notify_every", "通知頻率", c.get("notify_every"), "每幾張待審通知一次，0＝只在結束時"),
             ("drive_dir", "Google Drive 資料夾", c.get("drive_dir") or "", "資料集會自動複製到這裡"),
+            ("dish_conf_thr", "品項門檻（預設）", c.get("dish_conf_thr", 0.8), "命名夠多後程式自動算；這是資料少時用的（0～1）"),
+            ("dish_min_sharpness", "品項清晰度門檻", c.get("dish_min_sharpness", 30), "菜比這個糊就不給品項訓練（YOLO 照用）；0＝全部都用"),
+            ("dish_min_images", "品項最少張數", c.get("dish_min_images", 30), "每道菜至少幾張才訓練品項模型"),
         ]
         vs = {}
         r = 1
@@ -316,6 +319,9 @@ class App(tk.Tk):
                 b, ct = float(vs["brightness"].get()), float(vs["contrast"].get())
                 ch, ne = float(vs["conf_high"].get()), int(vs["notify_every"].get())
                 se = float(vs["sample_every"].get())
+                dt, dsh, dmi = float(vs["dish_conf_thr"].get()), float(vs["dish_min_sharpness"].get()), int(vs["dish_min_images"].get())
+                if not (0 < dt < 1) or dsh < 0 or dmi < 1:
+                    raise ValueError
                 ex = vs["camera_exposure"].get().strip().lower()
                 if ex != "auto":
                     ex = str(float(ex))
@@ -323,7 +329,7 @@ class App(tk.Tk):
                     raise ValueError
             except ValueError:
                 messagebox.showerror("設定", "格式不對：亮度 -255～255、對比 -255～258、信心 0～1、通知 ≥ 0、"
-                                             "切圖間隔 0～10 秒、曝光填 auto 或數字", parent=w)
+                                             "切圖間隔 0～10 秒、曝光填 auto 或數字、品項門檻 0～1、品項張數至少 1", parent=w)
                 return
             fmt = lambda x: str(int(x)) if float(x).is_integer() else str(x)  # noqa: E731
             set_cfg_value("brightness", fmt(b))
@@ -333,6 +339,9 @@ class App(tk.Tk):
             set_cfg_value("sample_every", f"{se:g}")
             set_cfg_value("camera_exposure", ex)
             set_cfg_value("include_confident", "true" if inc.get() else "false")
+            set_cfg_value("dish_conf_thr", f"{dt:g}")
+            set_cfg_value("dish_min_sharpness", f"{dsh:g}")
+            set_cfg_value("dish_min_images", str(dmi))
             set_cfg_value("refine", "auto" if rf.get() else "off")
             set_cfg_value("drive_dir", '"' + vs["drive_dir"].get().strip().replace("\\", "/") + '"')
             self.log("設定已儲存。\n")
@@ -353,7 +362,7 @@ class App(tk.Tk):
         if (self.proc and self.proc.poll() is None and self.task_name.startswith("標註工具")
                 and name.startswith("標註工具") and getattr(self, "server_url", None)):
             import webbrowser
-            webbrowser.open(self.server_url)          # 標註工具已經開著：直接再打開網頁
+            webbrowser.open(self._tool_url(args))     # 標註工具已經開著：直接再打開網頁
             return
         if self.proc and self.proc.poll() is None:
             if self.task_name.startswith("標註工具") and not name.startswith("標註工具"):
@@ -386,7 +395,7 @@ class App(tk.Tk):
         import urllib.request
         url = getattr(self, "server_url", "")
         try:
-            base = url.split("/?")[0]
+            base = self._server_base() or url.split("/?")[0]
             urllib.request.urlopen(urllib.request.Request(base + "/api/shutdown", data=b"{}", method="POST"), timeout=3)
         except Exception:
             self.proc.terminate()
@@ -441,8 +450,24 @@ class App(tk.Tk):
         self.after(100, self._drain)
 
     def _add_food_link(self):
+        self._add(self.review_links, "品項（替菜取名字）",
+                  lambda: self.run("標註工具（品項）", ["label_server.py", "--page", "dish"]), kind="link")
         self._add(self.review_links, "檢查推算的菜",
                   lambda: self.run("標註工具（檢查菜）", ["label_server.py", "--bucket", "food"]), kind="link")
+
+    def _server_base(self) -> str:
+        from urllib.parse import urlparse
+        u = urlparse(getattr(self, "server_url", "") or "")
+        return f"{u.scheme}://{u.netloc}" if u.netloc else ""
+
+    def _tool_url(self, args) -> str:
+        """標註工具已經開著時，要打開的網址（品項頁、某個資料夾）。"""
+        base = self._server_base()
+        if "--page" in args and args[args.index("--page") + 1] == "dish":
+            return base + "/dish"
+        if "--bucket" in args:
+            return base + "/?bucket=" + args[args.index("--bucket") + 1]
+        return base + "/?bucket=review"
 
     def run_upgrade(self):
         if messagebox.askyesno("升級：加入菜",
@@ -572,8 +597,13 @@ class App(tk.Tk):
 
     # ---------- 狀態 ----------
     def _set_pending(self, n):
-        self.v_pending.set(f"{n} 張待審" if n else "沒有待審")
-        self.pending_lbl.configure(fg=ALERT if n else MUTED)
+        try:
+            from dish import pending_count
+            dn = pending_count(self.cfg) if getattr(self, "upgraded", False) else None
+        except Exception:
+            dn = None
+        self.v_pending.set((f"{n} 張待審" if n else "沒有待審") + (f"　·　品項待確認 {dn} 張" if dn else ""))
+        self.pending_lbl.configure(fg=ALERT if (n or dn) else MUTED)
         self.btn_review.configure(text=f"開始審查　{n}" if n else "開始審查")
 
     def refresh(self):
