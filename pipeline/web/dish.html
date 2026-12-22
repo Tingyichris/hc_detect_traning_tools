@@ -43,13 +43,18 @@ header .right{display:flex;gap:8px;margin-left:auto;align-items:center}
 .sh .b{margin-left:auto;display:flex;gap:6px}
 .sec.unnamed .sh .t{color:var(--alert)}
 .grid{display:flex;flex-wrap:wrap;gap:4px}
-.th{position:relative;width:96px;height:96px;border-radius:6px;overflow:hidden;background:#f2f2f2;cursor:pointer;outline-offset:-3px}
+.th{position:relative;width:120px;height:120px;border-radius:6px;overflow:hidden;background:#f2f2f2;cursor:pointer;outline-offset:-3px}
 .th img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .th.sel{outline:3px solid var(--sel)}
 .th .x{position:absolute;right:3px;top:3px;background:#000a;color:#fff;font-size:10px;padding:0 4px;border-radius:4px}
 .th .p{position:absolute;left:3px;top:3px;background:#fffd;font-size:10px;padding:0 4px;border-radius:4px}
 .th .g{position:absolute;left:0;right:0;bottom:0;background:#000a;color:#fff;font-size:10px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .th.blur img{opacity:.55}
+.th .yn{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:stretch;background:#000b;color:#fff;font-size:11px;height:24px}
+.th .yn span{flex:1;min-width:0;padding:0 3px;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
+.th .yn b{width:28px;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer}
+.th .yn b.y{background:#2f9e44}.th .yn b.n{background:#e03131}
+.th .yn b:hover{filter:brightness(1.25)}
 .empty{color:var(--muted);padding:40px;text-align:center;font-size:14px;line-height:1.8}
 #band{position:fixed;border:1px solid var(--sel);background:#1c7ed622;pointer-events:none;display:none;z-index:10}
 #pv{position:fixed;display:none;z-index:20;background:#fff;border-radius:10px;box-shadow:0 6px 24px #0004;padding:6px;pointer-events:none}
@@ -228,7 +233,9 @@ function thumbHtml(uid) {
   const g = u.dish ? "" : (u.guess ? `${dishName(u.guess)} ${Math.round(u.conf * 100)}` : "");
   return `<div class="th ${sel.has(uid) ? "sel" : ""} ${u.sharp < (V.minSharp || 0) ? "blur" : ""}" data-u="${esc(uid)}">
     <img loading="lazy" src="/thumb?g=${u.thumb}">${n > 1 ? `<span class="x">×${n}</span>` : ""}
-    ${u.pieces > 1 ? `<span class="p">${u.pieces} 塊</span>` : ""}${g ? `<span class="g">${esc(g)}</span>` : ""}
+    ${u.pieces > 1 ? `<span class="p">${u.pieces} 塊</span>` : ""}${!g ? "" : u.guess && !u.dish
+      ? `<div class="yn"><b class="y" data-yn="1" title="是「${esc(dishName(u.guess))}」">✓</b><span>${esc(g)}</span><b class="n" data-yn="0" title="不是，選正確的菜名">✗</b></div>`
+      : `<span class="g">${esc(g)}</span>`}
 </div>`;
 }
 
@@ -255,12 +262,12 @@ function renderMain() {
     let btn = "";
     if (s.kind === "unnamed") btn = (s.guess ? `<button class="primary" data-act="okg">都是「${esc(dishName(s.guess))}」</button>` : "") +
       `<button data-act="name">${s.guess ? "都改成…" : "取名字…"}</button><button data-act="none">都不是菜</button>`;
-    if (s.kind === "unsure" || s.kind === "sure") btn = `<button class="primary" data-act="ok">全部對</button><button data-act="name">都改成…</button><button data-act="open">${isC ? "逐一看" : "收起"}</button>`;
+    if (s.kind === "unsure" || s.kind === "sure") btn = `<button class="primary" data-act="ok">✓ 剩下的全部是</button><button data-act="name">都改成…</button><button data-act="open">${isC ? "逐一看" : "收起"}</button>`;
     if (s.kind === "dish") btn = `<button data-act="name">都改成…</button>`;
-    const sub = {unnamed: s.guess ? `系統認不太出來，大多像「${dishName(s.guess)}」；不對的先點起來按 Enter 改或 X，剩下的按「都是」`
+    const sub = {unnamed: s.guess ? `系統認不太出來，大多像「${dishName(s.guess)}」；不對的按 ✗ 改掉，剩下的按「都是」`
         : "系統沒看過，取一次名字，整群套用；混到別的先選起來搬走",
-      unsure: "最像的排前面。不對的先點起來按 Enter 改名或 X，剩下的按「全部對」",
-      sure: "很有把握，看一眼沒問題就按全部對", dish: "已確認的盤子；選起來可以搬到別道菜"}[s.kind];
+      unsure: "每盤可以按 ✓ 是／✗ 否。最像的排前面；把不對的按 ✗ 改掉，剩下的按「剩下的全部是」",
+      sure: "很有把握：看一眼，不對的按 ✗，剩下的按「剩下的全部是」", dish: "已確認的盤子；選起來可以搬到別道菜"}[s.kind];
     return `<section class="sec ${s.kind}" data-key="${esc(s.key)}">
       <div class="sh"><span class="t" data-act="fold"><span class="arr">${isC ? "▸" : "▾"}</span>${esc(s.title)}</span>
         <span class="m">${s.units.length} 張（${n} 盤）· ${sub}</span><span class="b">${btn}</span></div>
@@ -349,6 +356,13 @@ function okSel(uids) {
   applyChanges(ch, "照系統猜的收下");
 }
 
+// 每張縮圖上的 ✓ 是／✗ 否
+function yesNo(uid, yes) {
+  const u = V.units[uid]; if (!u || u.dish || !u.guess) return;
+  if (yes) { applyChanges([{uid, dish: u.guess}], `是「${dishName(u.guess)}」`); return; }
+  pick(`這盤不是「${dishName(u.guess)}」，那是什麼？`, id => applyChanges([{uid, dish: id}], `改成「${dishName(id)}」`));
+}
+
 function secAction(s, act) {
   if (act === "fold" || act === "open") { collapsed[s.key] = !(collapsed[s.key] ?? (s.kind === "sure")); renderMain(); return; }
   focusSec = s;
@@ -433,6 +447,8 @@ $("#bNew").onclick = () => pick("新增菜名", id => { renderAll(); toast(`已�
 function allVisibleUids() { return [...document.querySelectorAll("#main .th")].map(e => e.dataset.u); }
 $("#main").addEventListener("mousedown", e => {
   if (e.button !== 0) return;
+  const yn = e.target.closest("[data-yn]");
+  if (yn) { e.preventDefault(); yesNo(yn.closest(".th").dataset.u, yn.dataset.yn === "1"); return; }
   const th = e.target.closest(".th");
   if (th) {
     const uid = th.dataset.u;
@@ -471,6 +487,7 @@ $("#main").addEventListener("mousedown", e => {
   document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
 });
 $("#main").addEventListener("dblclick", e => {
+  if (e.target.closest("[data-yn]")) return;
   const th = e.target.closest(".th"); if (!th) return;
   const u = V.units[th.dataset.u];
   const gid = u.members[0].split("#").pop();
