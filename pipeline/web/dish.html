@@ -161,7 +161,7 @@ async function load(refresh) {
     refresh = false;
     if (r.error) { $("#ldMsg").textContent = "出錯了：" + r.error; return; }
     if (!r.building) { V = r.view; MENU = r.menu; break; }
-    const p = r.progress || {}, st = {scan: "檢查標註檔", embed: "計算每盤菜的特徵（第一次比較久，約 3 分鐘）", view: "分群中", load: "準備中"}[p.stage] || "讀取中";
+    const p = r.progress || {}, st = {scan: "檢查標註檔", embed: "計算每盤菜的特徵（第一次比較久，約 3 分鐘）", thumb: "畫縮圖", view: "分群中", load: "準備中"}[p.stage] || "讀取中";
     $("#ldMsg").textContent = st + "…";
     $("#ldSub").textContent = p.total ? `${p.done} / ${p.total}` : "";
     $("#ldBar").style.width = p.total ? (100 * p.done / p.total) + "%" : "10%";

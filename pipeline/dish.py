@@ -116,14 +116,21 @@ def food_crop(img: np.ndarray, fm: np.ndarray):
     return cv2.resize(sq, (CROP, CROP), interpolation=cv2.INTER_AREA), len(keep), sharp
 
 
-def context_thumb(img: np.ndarray, m: np.ndarray, size: int = 160) -> bytes:
-    """給人看的縮圖：整盤（含盤子、旁邊一點點），保留原本顏色。"""
+THUMBS = "thumbs2"          # 縮圖資料夾（v2：描出菜的輪廓）；改樣式時換名字，舊的會自動重畫
+
+
+def context_thumb(img: np.ndarray, m: np.ndarray, size: int = 160, food: np.ndarray | None = None) -> bytes:
+    """給人看的縮圖：整盤（含盤子、旁邊一點點），保留原本顏色；food 有給就用黃線描出切菜的範圍，
+    一眼看得出菜有沒有切完整（沒審過標註也能放心取名字）。"""
     x, y, w, h = cv2.boundingRect((m > 0).astype(np.uint8))
     pad = int(0.12 * max(w, h)) + 4
     H, W = img.shape[:2]
     x0, y0, x1, y1 = max(0, x - pad), max(0, y - pad), min(W, x + w + pad), min(H, y + h + pad)
-    c = img[y0:y1, x0:x1]
+    c = img[y0:y1, x0:x1].copy()
     s = size / max(c.shape[:2])
+    if food is not None and food.any():
+        cs, _ = cv2.findContours((food[y0:y1, x0:x1] > 0).astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+        cv2.drawContours(c, cs, -1, (0, 230, 255), max(1, round(1.6 / s)), cv2.LINE_AA)
     c = cv2.resize(c, (max(1, round(c.shape[1] * s)), max(1, round(c.shape[0] * s))), interpolation=cv2.INTER_AREA)
     return cv2.imencode(".jpg", c, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
@@ -187,7 +194,7 @@ class Index:
         self.cfg = cfg
         self.root = Path(cfg["sessions_dir"])
         self.dir = dish_dir(cfg)
-        (self.dir / "thumbs").mkdir(exist_ok=True)
+        (self.dir / THUMBS).mkdir(exist_ok=True)
         self.entries: dict[str, dict] = {}
         self.feats: dict[str, np.ndarray] = {}
         self.progress = {"done": 0, "total": 0, "stage": ""}
@@ -261,8 +268,37 @@ class Index:
                 self.entries.pop(k, None)
                 self.feats.pop(k, None)
         self._compute(todo, roles)
+        self._fill_thumbs(roles)
         self.save()
         self.progress.update(stage="ready", done=self.progress["total"])
+
+    def _fill_thumbs(self, roles):
+        """縮圖不見了（或縮圖樣式換新版）就補畫；不用重算特徵，很快。"""
+        miss = defaultdict(list)
+        for k, e in self.entries.items():
+            if not (self.dir / THUMBS / f"{e['geo']}.jpg").exists():
+                miss[e["rel"]].append(e)
+        if not miss:
+            return
+        self.progress.update(stage="thumb", done=0, total=sum(len(v) for v in miss.values()))
+        for rel, es in miss.items():
+            jp = self.root / rel
+            img = cv2.imread(str(jp.with_suffix(".jpg")))
+            try:
+                d = read_json(jp)
+            except Exception:
+                d = None
+            if img is not None and d:
+                h, w = d["imageHeight"], d["imageWidth"]
+                if img.shape[:2] != (h, w):
+                    img = cv2.resize(img, (w, h))
+                gs = groups_of(d, roles)
+                for e in es:
+                    g = gs.get(e["gid"])
+                    if g:
+                        pm, fm = group_masks(g, h, w)
+                        (self.dir / THUMBS / f"{e['geo']}.jpg").write_bytes(context_thumb(img, pm | fm, food=fm))
+            self.progress["done"] += len(es)
 
     def _compute(self, todo, roles):
         self.progress.update(stage="embed", done=0, total=len(todo))
@@ -301,7 +337,7 @@ class Index:
                     self.progress["done"] += 1
                     continue
                 crop, pieces, sharp = r
-                (self.dir / "thumbs" / f"{geo}.jpg").write_bytes(context_thumb(img, pm | fm))
+                (self.dir / THUMBS / f"{geo}.jpg").write_bytes(context_thumb(img, pm | fm, food=fm))
                 parts = rel.split("/")
                 e = {"key": f"{rel}#{gid}", "rel": rel, "gid": gid, "geo": geo, "session": parts[0],
                      "bucket": parts[1], "name": Path(parts[-1]).stem, "pieces": pieces, "sharp": round(sharp, 1),

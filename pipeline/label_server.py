@@ -404,7 +404,7 @@ class Handler(BaseHTTPRequestHandler):
                 g = q.get("g", "")
                 if not g.isalnum():
                     raise ValueError("bad thumb")
-                return self._send(200, (D.dish_dir(State.cfg) / "thumbs" / f"{g}.jpg").read_bytes(), "image/jpeg")
+                return self._send(200, (D.dish_dir(State.cfg) / D.THUMBS / f"{g}.jpg").read_bytes(), "image/jpeg")
             if u.path == "/api/list":
                 return self._json({"items": list_items(q.get("bucket", "review"))})
             if u.path == "/api/item":
