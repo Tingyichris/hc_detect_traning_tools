@@ -7,6 +7,7 @@
        confident/  高信心自動標註（config include_confident: true 才收）
        review/     只收「勾了 reviewed、沒勾 discard、沒有殘留 _check 框」的
      → 一律放進 train
+  品項（dish/）：在品項頁確認過菜名、沒丟棄的盤子都收，不用等標註審查
 
 盤子遮罩 = 同一組（group_id）的 plate 多邊形 − 同組的 food 多邊形（盤子不包含菜）
 YOLO 一個物件只能一條多邊形：洞 / 碎塊用零寬度細縫接起來，並畫回遮罩逐一檢查。
@@ -293,15 +294,25 @@ def pick_sessions(root: Path, wr: Writer) -> list[Path]:
 
 def add_sessions(wr: Writer, cfg, manifest: list, dc: DishCollector | None = None):
     for sdir in pick_sessions(Path(cfg["sessions_dir"]), wr):
-        buckets = ["review", "empty"] + (["confident"] if cfg.get("include_confident") else [])
-        for b in buckets:
+        seg_buckets = ["review", "empty"] + (["confident"] if cfg.get("include_confident") else [])
+        for b in ("review", "empty", "confident"):
             for jp in sorted((sdir / b).glob("*.json")):
                 d = read_json(jp)
                 flags = d.get("flags", {})
                 if flags.get("discard"):
-                    wr.stats["skip_discard"] += 1
-                    wr.session_skip[(sdir.name, "丟棄")] += 1
+                    if b in seg_buckets:
+                        wr.stats["skip_discard"] += 1
+                        wr.session_skip[(sdir.name, "丟棄")] += 1
                     continue
+                ip = jp.with_suffix(".jpg")
+                raw = None
+                # 品項：在品項頁確認過菜名就收，不用等標註審查（你在品項頁已經看過這盤菜了）
+                if dc and ip.exists():
+                    raw = ip.read_bytes()
+                    dc.add(d, raw, sdir.name, ip.name)
+                if b not in seg_buckets:
+                    continue
+                # 盤子／菜的形狀：要審過才收（形狀錯了會教壞模型）
                 if b == "review" and not flags.get("reviewed"):
                     wr.stats["skip_pending_review"] += 1
                     wr.session_skip[(sdir.name, "還沒審")] += 1
@@ -310,15 +321,12 @@ def add_sessions(wr: Writer, cfg, manifest: list, dc: DishCollector | None = Non
                     wr.stats["skip_has_check_box"] += 1
                     wr.session_skip[(sdir.name, "還有紅色?框")] += 1
                     continue
-                ip = jp.with_suffix(".jpg")
                 if not ip.exists():
                     continue
                 h, w = d["imageHeight"], d["imageWidth"]
                 count_unchecked(wr, "train", d)
-                raw = ip.read_bytes()
+                raw = raw if raw is not None else ip.read_bytes()
                 wr.add("train", ip.name, raw, labelme_instances(d, h, w, wr.roles), f"session_{b}")
-                if dc:
-                    dc.add(d, raw, sdir.name, ip.name)
                 manifest.append(str(jp))
                 wr.per_session[(sdir.name, b)] += 1
 

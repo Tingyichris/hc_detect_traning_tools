@@ -253,11 +253,14 @@ function renderMain() {
     const n = s.units.reduce((a, uid) => a + (V.units[uid] ? V.units[uid].members.length : 0), 0);
     const isC = collapsed[s.key] ?? (s.kind === "sure");
     let btn = "";
-    if (s.kind === "unnamed") btn = `<button data-act="name">取名字…</button><button data-act="none">都不是菜</button>`;
+    if (s.kind === "unnamed") btn = (s.guess ? `<button class="primary" data-act="okg">都是「${esc(dishName(s.guess))}」</button>` : "") +
+      `<button data-act="name">${s.guess ? "都改成…" : "取名字…"}</button><button data-act="none">都不是菜</button>`;
     if (s.kind === "unsure" || s.kind === "sure") btn = `<button class="primary" data-act="ok">全部對</button><button data-act="name">都改成…</button><button data-act="open">${isC ? "逐一看" : "收起"}</button>`;
     if (s.kind === "dish") btn = `<button data-act="name">都改成…</button>`;
-    const sub = {unnamed: "系統沒看過，取一次名字，整群套用；混到別的先選起來搬走",
-      unsure: "相似度沒過門檻，請確認", sure: "相似度過門檻，看一眼沒問題就按全部對", dish: "已確認的盤子；選起來可以搬到別道菜"}[s.kind];
+    const sub = {unnamed: s.guess ? `系統認不太出來，大多像「${dishName(s.guess)}」；不對的先點起來按 Enter 改或 X，剩下的按「都是」`
+        : "系統沒看過，取一次名字，整群套用；混到別的先選起來搬走",
+      unsure: "最像的排前面。不對的先點起來按 Enter 改名或 X，剩下的按「全部對」",
+      sure: "很有把握，看一眼沒問題就按全部對", dish: "已確認的盤子；選起來可以搬到別道菜"}[s.kind];
     return `<section class="sec ${s.kind}" data-key="${esc(s.key)}">
       <div class="sh"><span class="t" data-act="fold"><span class="arr">${isC ? "▸" : "▾"}</span>${esc(s.title)}</span>
         <span class="m">${s.units.length} 張（${n} 盤）· ${sub}</span><span class="b">${btn}</span></div>
@@ -352,6 +355,7 @@ function secAction(s, act) {
   if (act === "name") pick(`替「${s.title}」的 ${s.units.length} 張取名字`, id => applyChanges(s.units.map(uid => ({uid, dish: id})), `已命名為「${dishName(id)}」`));
   if (act === "none") applyChanges(s.units.map(uid => ({uid, dish: NONE})), "標成不是菜");
   if (act === "ok") okSel(s.units.slice());
+  if (act === "okg") applyChanges(s.units.map(uid => ({uid, dish: s.guess})), `都收成「${dishName(s.guess)}」`);
 }
 
 // ---------------- 菜單：新增、改名、合併、刪除 ----------------

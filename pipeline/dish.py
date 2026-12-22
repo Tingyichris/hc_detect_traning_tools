@@ -430,6 +430,9 @@ def cluster(F: np.ndarray, k: int) -> list[int]:
 
 
 # ---------------- 「品項」頁要顯示的內容 ----------------
+LOW_FLOOR = 0.6
+
+
 def build_view(idx: Index, cfg) -> dict:
     menu = load_menu(cfg)
     names = {d["id"]: d["name"] for d in menu["dishes"]}
@@ -452,8 +455,11 @@ def build_view(idx: Index, cfg) -> dict:
     gi = [i for i, e in enumerate(E) if e.get("dish") and e["dish"] in names]
     glab = [E[i]["dish"] for i in gi]
     GF = F[gi] if gi else np.zeros((0, F.shape[1]), np.float32)
-    thr, cover = auto_threshold(GF, glab, [unit_of[i] for i in gi], default=float(cfg.get("dish_conf_thr", 0.8)))
-    low = thr - 0.1
+    # 門檻要用「別天的錄影」來試：同一段錄影光線一樣，會太樂觀，換一天就全部掉到門檻下
+    gsess = [E[i]["rel"].split("/")[0] for i in gi]
+    calib = gsess if len(set(gsess)) >= 2 else [unit_of[i] for i in gi]
+    thr, cover = auto_threshold(GF, glab, calib, default=float(cfg.get("dish_conf_thr", 0.8)))
+    low = min(thr - 0.1, LOW_FLOOR)       # 低於這個才算「認不出來」；中間的都附上猜測讓你按是／否
 
     units = {}
     for u, g in enumerate(groups):
@@ -485,7 +491,17 @@ def build_view(idx: Index, cfg) -> dict:
         for n, (_, us) in enumerate(sorted(cl.items(), key=lambda kv: -sum(len(u["members"]) for u in kv[1])), 1):
             cen = np.mean([u["_c"] for u in us], 0)
             us.sort(key=lambda u: -float(u["_c"] @ cen))
-            sections.append({"kind": "unnamed", "title": f"未命名第 {n} 群", "units": [u["id"] for u in us]})
+            gc = Counter()
+            for u in us:
+                if u["guess"]:
+                    gc[u["guess"]] += len(u["members"])
+            tot = sum(len(u["members"]) for u in us)
+            sec = {"kind": "unnamed", "title": f"未命名第 {n} 群", "units": [u["id"] for u in us]}
+            if gc:
+                g0, n0 = gc.most_common(1)[0]
+                if n0 / tot >= 0.6:                 # 這群大多像哪道菜（給「都是 X」按鈕用）；太雜就不建議
+                    sec["guess"], sec["share"] = g0, round(n0 / tot, 2)
+            sections.append(sec)
     for kind, cond, title in (("unsure", lambda u: low <= u["conf"] < thr, "系統猜「{}」，不確定"),
                               ("sure", lambda u: u["conf"] >= thr, "系統很有把握：{}")):
         by = defaultdict(list)
@@ -493,7 +509,7 @@ def build_view(idx: Index, cfg) -> dict:
             if u["guess"] and cond(u):
                 by[u["guess"]].append(u)
         for gname, us in sorted(by.items(), key=lambda kv: -len(kv[1])):
-            us.sort(key=lambda u: u["conf"])
+            us.sort(key=lambda u: -u["conf"])          # 最像的排前面，越後面越可能猜錯
             sections.append({"kind": kind, "title": title.format(names.get(gname, gname)), "guess": gname,
                              "units": [u["id"] for u in us]})
 
