@@ -718,6 +718,10 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <td>裝到的是沒有視窗的 OpenCV。執行 <code>pip uninstall opencv-python-headless</code>，再執行 <code>pip install --force-reinstall --no-deps opencv-python</code></td>
 </tr>
 <tr>
+<td>Colab 出現 <code>cannot import name '_inductor' from 'torch'</code></td>
+<td>安裝套件時 torch 被換掉了。按「執行階段 → 中斷連線並刪除執行階段」，再按「全部執行」。新版 notebook 已經避開這個問題，記得把它重新上傳到 Drive</td>
+</tr>
+<tr>
 <td>出現 <code>找不到模型權重</code></td>
 <td>確認 <code>models\current_best.pt</code> 存在，或修改 config 的 <code>model</code></td>
 </tr>
