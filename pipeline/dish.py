@@ -241,26 +241,7 @@ class Index:
             if olds and all(self.entries[k].get("mtime") == mt for k in olds):
                 seen.update(olds)
                 continue
-            try:
-                d = read_json(jp)
-            except Exception:
-                continue
-            discard = bool(d.get("flags", {}).get("discard"))
-            for gid, g in groups_of(d, roles).items():
-                if not g["food"] and not any((s.get("flags") or {}).get("has_food") for s in g["plate"]):
-                    continue
-                key = f"{rel}#{gid}"
-                geo = geo_hash(rel, g)
-                dish, by = group_dish(g)
-                guess, gconf = group_guess(g)
-                e = self.entries.get(key)
-                upd = {"mtime": mt, "dish": dish, "by": by, "mguess": guess, "mconf": gconf, "discard": discard,
-                       "not_food": any((s.get("flags") or {}).get("not_food") for s in g["food"])}
-                if e and e.get("geo") == geo and key in self.feats:
-                    e.update(upd)
-                    seen.add(key)
-                    continue
-                todo.append((jp, rel, gid, geo, upd))
+            self._scan_file(jp, rel, mt, roles, seen, todo)
             # 這個檔案裡沒有出現的舊 key（盤子被刪掉了）在最後清掉
         new_keys = {f"{rel}#{gid}" for _, rel, gid, _, _ in todo}
         for k in list(self.entries):
@@ -271,6 +252,45 @@ class Index:
         self._fill_thumbs(roles)
         self.save()
         self.progress.update(stage="ready", done=self.progress["total"])
+
+    def _scan_file(self, jp, rel, mt, roles, seen, todo):
+        try:
+            d = read_json(jp)
+        except Exception:
+            return
+        discard = bool(d.get("flags", {}).get("discard"))
+        for gid, g in groups_of(d, roles).items():
+            if not g["food"] and not any((s.get("flags") or {}).get("has_food") for s in g["plate"]):
+                continue
+            key = f"{rel}#{gid}"
+            geo = geo_hash(rel, g)
+            dish, by = group_dish(g)
+            guess, gconf = group_guess(g)
+            e = self.entries.get(key)
+            upd = {"mtime": mt, "dish": dish, "by": by, "mguess": guess, "mconf": gconf, "discard": discard,
+                   "not_food": any((s.get("flags") or {}).get("not_food") for s in g["food"])}
+            if e and e.get("geo") == geo and key in self.feats:
+                e.update(upd)
+                seen.add(key)
+                continue
+            todo.append((jp, rel, gid, geo, upd))
+
+    def refresh_one(self, rel: str) -> list[str]:
+        """只重算一個標註檔（從品項頁雙擊去修輪廓、修完回來時用）。回傳這個檔案現在的 key。"""
+        roles = class_roles(self.cfg)
+        jp = self.root / rel
+        olds = [k for k, e in self.entries.items() if e["rel"] == rel]
+        seen, todo = set(), []
+        if jp.exists():
+            self._scan_file(jp, rel, jp.stat().st_mtime, roles, seen, todo)
+        new_keys = {f"{rel}#{gid}" for _, _, gid, _, _ in todo}
+        for k in olds:
+            if k not in seen and k not in new_keys:
+                self.entries.pop(k, None)
+                self.feats.pop(k, None)
+        self._compute(todo, roles)
+        self.save()
+        return [k for k, e in self.entries.items() if e["rel"] == rel]
 
     def _fill_thumbs(self, roles):
         """縮圖不見了（或縮圖樣式換新版）就補畫；不用重算特徵，很快。"""

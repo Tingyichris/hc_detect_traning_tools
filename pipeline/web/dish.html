@@ -491,8 +491,62 @@ $("#main").addEventListener("dblclick", e => {
   const th = e.target.closest(".th"); if (!th) return;
   const u = V.units[th.dataset.u];
   const gid = u.members[0].split("#").pop();
+  saveState(u.rel, u.id);
   location.href = `/?bucket=${encodeURIComponent(u.bucket)}&item=${encodeURIComponent(u.rel)}&group=${encodeURIComponent(gid)}&back=dish`;
 });
+
+// ---------------- 去修輪廓、修完回來：畫面保持原樣，只更新修過的那張 ----------------
+const STATE_KEY = "dishState";
+function saveState(rel, uid) {
+  try {
+    sessionStorage.setItem(STATE_KEY, JSON.stringify({V, MENU, undoS, changedSince, collapsed, filterDish,
+      scroll: $("#main").scrollTop, rel, uid, t: Date.now()}));
+  } catch (e) { sessionStorage.removeItem(STATE_KEY); }      // 太大存不下：回來時就整頁重讀
+}
+async function restoreState() {
+  let st = null;
+  try { st = JSON.parse(sessionStorage.getItem(STATE_KEY) || "null"); } catch (e) {}
+  sessionStorage.removeItem(STATE_KEY);
+  history.replaceState(null, "", "/dish");
+  if (!st || !st.V || Date.now() - st.t > 6 * 3600e3) return false;
+  ({V, MENU, undoS, changedSince, collapsed, filterDish} = st);
+  $("#loading").style.display = "flex"; $("#ldMsg").textContent = "更新剛修好的那張…"; $("#ldSub").textContent = "";
+  const pre = st.rel + "#";
+  const hit = Object.values(V.units).filter(u => u.members.some(k => k.startsWith(pre)));
+  let r = null;
+  try { r = await api("/api/dish/patch", {rel: st.rel, units: hit.map(u => ({id: u.id, members: u.members}))}); } catch (e) {}
+  $("#loading").style.display = "none";
+  if (!r || !r.ok) { toast("更新那張失敗，按「重新猜」可整頁重算", 4000); }
+  else {
+    for (const n of r.units) {
+      const u = V.units[n.id]; if (!u) continue;
+      if (!n.members.length) {                        // 盤子刪掉了、或整張丟棄了
+        if (u.dish) { V.byDish[u.dish] = (V.byDish[u.dish] || []).filter(x => x !== u.id); bumpMenu(u.dish, -u.members.length); }
+        V.sections.forEach(s => s.units = s.units.filter(x => x !== u.id));
+        delete V.units[u.id]; continue;
+      }
+      if (u.dish) bumpMenu(u.dish, n.members.length - u.members.length);
+      Object.assign(u, {members: n.members, thumb: n.thumb, pieces: n.pieces, sharp: n.sharp});
+    }
+    const near = st.uid && V.units[st.uid] ? findSection(st.uid) : null;
+    for (const n of r.extra) {                        // 這張圖上新畫的盤子：放在原本那格旁邊
+      V.units[n.id] = Object.assign({dish: null, guess: null, conf: 0}, n, {dish: null});
+      if (n.dish) moveLocal(n.id, n.dish);
+      else {
+        const s = near && V.sections.find(s => s.kind + ":" + s.title === near.key);
+        if (s) s.units.splice(near.i + 1, 0, n.id);
+        else if (V.sections.length) V.sections[0].units.unshift(n.id);
+      }
+    }
+  }
+  sel.clear();
+  if (st.uid && V.units[st.uid]) sel.add(st.uid);     // 選好剛修的那張：直接按空白鍵／數字鍵就能收
+  renderAll();
+  $("#main").scrollTop = st.scroll || 0;
+  const th = st.uid && document.querySelector(`#main .th[data-u="${CSS.escape(st.uid)}"]`);
+  if (th) { th.scrollIntoView({block: "nearest"}); toast("已更新修過的那張，其他都沒動"); }
+  return true;
+}
 
 // ---------------- 放大預覽（Alt：看原圖位置） ----------------
 let pvUid = null, altDown = false;
@@ -567,7 +621,8 @@ document.addEventListener("keydown", e => {
 document.addEventListener("keyup", e => { if (e.key === "Alt") { altDown = false; if (pvUid) showPv(pvUid, false); } });
 setInterval(() => fetch("/api/ping").catch(() => {}), 10000);    // 讓伺服器知道頁面還開著
 
-load(qs.get("refresh") === "1");
+if (qs.get("back") === "1") restoreState().then(ok => { if (!ok) load(false); });
+else load(qs.get("refresh") === "1");
 </script>
 </body>
 </html>

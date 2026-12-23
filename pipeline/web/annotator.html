@@ -363,7 +363,7 @@ async function confirmIt() {
   if (cur < 0) return;
   if (shapes.some(s => s.label === "_check")) { sel = shapes.findIndex(s => s.label === "_check"); renderPanels(); render(); toast("還有紅色 ? 框：按 Enter 轉成盤子，或在右邊選「這裡沒有盤子」", 3500); return; }
   if (await save(bucket === "food" ? {food_checked: true} : {reviewed: true, discard: false})) {
-    if (BACK_DISH) { location.href = "/dish?refresh=1"; return; }
+    if (BACK_DISH) { location.href = "/dish?back=1"; return; }
     applyFilterKeep(); next();
   }
 }
@@ -789,7 +789,7 @@ if (![...$("#bucket").options].some(o => o.value === bucket))     // 原本 COCO
   $("#bucket").insertAdjacentHTML("beforeend", `<option value="${bucket}">原本的 COCO（${bucket}）</option>`);
 $("#bucket").value = bucket;
 const BACK_DISH = qs.get("back") === "dish";
-if (BACK_DISH) { $("#bBack").style.display = ""; $("#bBack").onclick = async () => { if (dirty) await save(); location.href = "/dish?refresh=1"; }; }
+if (BACK_DISH) { $("#bBack").style.display = ""; $("#bBack").onclick = async () => { if (dirty) await save(); location.href = "/dish?back=1"; }; }
 $("#bucket").onchange = async e => { if (dirty) await save(); bucket = e.target.value; filter = (bucket === "review" || bucket === "food") ? "todo" : "all"; loadList(); };
 $("#tabs").onclick = async e => { const f = e.target.dataset.f; if (!f) return; if (dirty) await save(); filter = f; applyFilter(); if (view_items.length) openItem(0); else { cur = -1; data = null; shapes = []; imgReady = false; renderAll(); } };
 $("#list").onclick = e => { const it = e.target.closest(".it"); if (it) openItem(+it.dataset.k); };

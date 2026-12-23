@@ -195,6 +195,20 @@ def api_brush(req):
 DISH_FLAGS = ("dish", "dish_by", "dish_guess", "dish_conf")
 
 
+def _bbox(shapes):
+    pts = np.concatenate([np.asarray(s["points"], float).reshape(-1, 2) for s in shapes]) if shapes else np.zeros((1, 2))
+    return (*pts.min(0), *pts.max(0))
+
+
+def _iou(a, b):
+    w = min(a[2], b[2]) - max(a[0], b[0])
+    h = min(a[3], b[3]) - max(a[1], b[1])
+    if w <= 0 or h <= 0:
+        return 0.0
+    i = w * h
+    return i / ((a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - i)
+
+
 def api_save(req):
     jp = safe_path(req["id"])
     d = read_json(jp)
@@ -204,10 +218,23 @@ def api_save(req):
         if role(s.get("label")) == "plate" and s.get("group_id") is not None:
             fl = s.get("flags") or {}
             old.setdefault(s["group_id"], {}).update({k: fl[k] for k in DISH_FLAGS if k in fl})
+    # 盤子整個重畫（智慧框選、刪掉再畫）會拿到新的群組號碼：跟原本位置幾乎一樣的舊盤子，品項也帶過來
+    new_gids = {s.get("group_id") for s in req["shapes"] if role(s.get("label")) == "plate"}
+    gone = [(g, _bbox([s for s in d.get("shapes", []) if s.get("group_id") == g and role(s.get("label")) == "plate"]))
+            for g in old if g not in new_gids and old[g].get("dish")]
     for s in req["shapes"]:
-        if role(s.get("label")) == "plate" and s.get("group_id") in old:
+        if role(s.get("label")) != "plate":
+            continue
+        g = s.get("group_id")
+        if g not in old and gone and not (s.get("flags") or {}).get("dish"):
+            b = _bbox([t for t in req["shapes"] if t.get("group_id") == g and role(t.get("label")) == "plate"] or [s])
+            best = max(gone, key=lambda x: _iou(b, x[1]))
+            if _iou(b, best[1]) >= 0.5:
+                old[g] = old[best[0]]
+                gone.remove(best)
+        if g in old:
             fl = s.setdefault("flags", {})
-            for k, v in old[s["group_id"]].items():
+            for k, v in old[g].items():
                 fl.setdefault(k, v)
     d["shapes"] = req["shapes"]
     flags = d.setdefault("flags", {})
@@ -240,6 +267,7 @@ class Dish:
     timer: threading.Timer | None = None
     error = ""
     lock = threading.Lock()
+    idx_lock = threading.Lock()     # 背景重算和「只重算一張」不要同時動索引
 
 
 def _dish_changed():
@@ -264,11 +292,12 @@ def _dish_rebuild_quiet():
 
 def _dish_build():
     try:
-        if Dish.idx is None:
-            Dish.idx = D.Index(State.cfg)
-        Dish.idx.refresh()
-        Dish.idx.progress["stage"] = "view"
-        view = D.build_view(Dish.idx, State.cfg)
+        with Dish.idx_lock:
+            if Dish.idx is None:
+                Dish.idx = D.Index(State.cfg)
+            Dish.idx.refresh()
+            Dish.idx.progress["stage"] = "view"
+            view = D.build_view(Dish.idx, State.cfg)
         Dish.view = view
         D.write_summary(State.cfg, view)
         Dish.error = ""
@@ -294,6 +323,40 @@ def api_dish_view(q):
         pr = Dish.idx.progress if Dish.idx else {"stage": "load", "done": 0, "total": 0}
         return {"building": True, "progress": pr, "error": Dish.error}
     return {"building": False, "view": Dish.view, "menu": D.load_menu(State.cfg)}
+
+
+def api_dish_patch(req):
+    """從標註頁修完輪廓回來：只重算那一張圖，不重新分群。
+    units：品項頁上跟這張圖有關的那幾格（id、members）。回傳每格更新後的成員、縮圖、品項；
+    盤子重畫後換了新號碼的，補進原本那一格（位置不變）。"""
+    rel = req["rel"]
+    safe_path(rel)
+    with Dish.idx_lock:
+        if Dish.idx is None:
+            Dish.idx = D.Index(State.cfg)
+        now = Dish.idx.refresh_one(rel)
+        ents = dict(Dish.idx.entries)
+    live = lambda k: k in ents and not ents[k].get("discard")  # noqa: E731
+    known = {k for u in req.get("units", []) for k in u.get("members", [])}
+    fresh = [k for k in now if k not in known and live(k)]
+    pre = rel + "#"
+
+    def info(uid, mem):
+        if not mem:
+            return {"id": uid, "members": []}
+        rep = ents[max(mem, key=lambda k: ents[k].get("sharp", 0))]
+        return {"id": uid, "members": mem, "thumb": rep["geo"], "pieces": rep.get("pieces", 1),
+                "sharp": rep.get("sharp", 0), "dish": rep.get("dish"), "rel": rep["rel"],
+                "bucket": rep["bucket"], "session": rep["session"]}
+
+    out = []
+    for u in req.get("units", []):
+        mem = [k for k in u.get("members", []) if live(k)]
+        if fresh and any(k.startswith(pre) and k not in mem for k in u.get("members", [])):
+            mem += fresh
+            fresh = []
+        out.append(info(u["id"], mem))
+    return {"ok": True, "units": out, "extra": [info(k, [k]) for k in fresh]}
 
 
 def _entry_write(key, dish=D.KEEP, extra=None):
@@ -438,7 +501,8 @@ class Handler(BaseHTTPRequestHandler):
                 State.quit = True
                 return self._json({"ok": True})
             fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush,
-                  "/api/dish/assign": api_dish_assign, "/api/dish/menu": api_dish_menu}.get(urlparse(self.path).path)
+                  "/api/dish/assign": api_dish_assign, "/api/dish/menu": api_dish_menu,
+                  "/api/dish/patch": api_dish_patch}.get(urlparse(self.path).path)
             if fn is None:
                 return self._json({"ok": False, "msg": "not found"}, 404)
             return self._json(fn(req))
