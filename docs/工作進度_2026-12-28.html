@@ -1,0 +1,53 @@
+<!DOCTYPE html><html lang='zh-Hant'><head><meta charset='utf-8'><title>工作進度 2026-12-28</title><style>body{font-family:'Microsoft JhengHei','Segoe UI',sans-serif;max-width:900px;margin:32px auto;padding:0 20px;line-height:1.7;color:#222}
+h1{font-size:26px;border-bottom:2px solid #ddd;padding-bottom:8px}h2{font-size:21px;margin-top:36px;border-bottom:1px solid #eee;padding-bottom:4px}h3{font-size:17px;margin-top:24px}
+table{border-collapse:collapse;margin:12px 0;width:100%}th,td{border:1px solid #ccc;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f3f4f6}
+code{background:#f3f4f6;padding:1px 5px;border-radius:4px;font-size:90%}pre{background:#f3f4f6;padding:10px 14px;border-radius:6px;overflow-x:auto}pre code{padding:0}
+img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body><h1>工作進度 2026-12-28</h1>
+<p>統計時間：16:45，數字來自標註檔與推版紀錄。</p>
+<h2>今天重點</h2>
+<ul>
+<li>菜品標記：菜單上 11 道菜，累計已標 <strong>3,041 盤</strong>，另有「不是菜／空盤」70 盤。</li>
+<li>今天儲存過 <strong>425 張</strong>標註圖（13:19～16:40），全部都是已審查。約 <strong>436 盤</strong>的輪廓是今天更新的。</li>
+<li>正式系統已接上品項辨識；修好品項頁縮圖不更新、只切一半的問題。</li>
+<li>今天比較過新的盤子模型（v008），沒有比現用的好，所以沒有換。</li>
+</ul>
+<h2>菜品標記</h2>
+<table><thead><tr><th>菜名</th><th style='text-align:right'>累計已標（盤）</th><th style='text-align:right'>今天處理過的圖裡有（盤）</th></tr></thead><tbody>
+<tr><td>鮭魚</td><td style='text-align:right'>572</td><td style='text-align:right'>13</td></tr>
+<tr><td>雙色鮭魚</td><td style='text-align:right'>565</td><td style='text-align:right'>154</td></tr>
+<tr><td>海苔玉子燒</td><td style='text-align:right'>415</td><td style='text-align:right'>144</td></tr>
+<tr><td>烤飯糰</td><td style='text-align:right'>392</td><td style='text-align:right'>75</td></tr>
+<tr><td>紫莓雲朵</td><td style='text-align:right'>280</td><td style='text-align:right'>194</td></tr>
+<tr><td>海膽海老握壽司</td><td style='text-align:right'>221</td><td style='text-align:right'>81</td></tr>
+<tr><td>極上三鮮盛</td><td style='text-align:right'>156</td><td style='text-align:right'>23</td></tr>
+<tr><td>可可圈圈</td><td style='text-align:right'>153</td><td style='text-align:right'>64</td></tr>
+<tr><td>海老</td><td style='text-align:right'>123</td><td style='text-align:right'>19</td></tr>
+<tr><td>海膽</td><td style='text-align:right'>87</td><td style='text-align:right'>6</td></tr>
+<tr><td>極上鮭魚海膽</td><td style='text-align:right'>77</td><td style='text-align:right'>6</td></tr>
+<tr><td><strong>合計</strong></td><td style='text-align:right'><strong>3,041</strong></td><td style='text-align:right'><strong>779</strong></td></tr>
+</tbody></table>
+<ul>
+<li>「今天處理過的圖裡有」是今天存過檔的圖中，已有菜名的盤數。同一張圖裡以前就取好名字的盤也算在內，所以<strong>不等於今天新標的數量</strong>（系統沒有記錄取名的時間）。</li>
+<li>今天修輪廓最多的是：紫莓雲朵約 178 盤、海苔玉子燒約 122 盤、可可圈圈約 59 盤。</li>
+</ul>
+<h2>程式與系統</h2>
+<table><thead><tr><th>時間</th><th>完成的事</th></tr></thead><tbody>
+<tr><td>10:32</td><td>更新鏡頭的 ROI 範圍</td></tr>
+<tr><td>10:39</td><td>修正換模型時誤抓品項模型；品項模型可以獨立換版，並放進正式系統</td></tr>
+<tr><td>11:02</td><td>比較新的盤子模型 v008：輪廓準確度 0.858（現用 0.874），漏抓 4.0%（現用 2.6%），所以維持現用的</td></tr>
+<tr><td>14:37</td><td>修正修完輪廓回到品項頁，部分縮圖沒更新</td></tr>
+<tr><td>14:50</td><td>連拍合併的「×N」優先顯示修過的那張；在另一個分頁改標註，切回來會自動更新</td></tr>
+<tr><td>15:12</td><td>被前盤擋住的盤子，不再把前盤的菜切一半當成自己的（移除 12 格，也不會拿去訓練）</td></tr>
+</tbody></table>
+<h2>還沒完成</h2>
+<ul>
+<li>約 25 盤有菜的盤子還沒取名。</li>
+<li>約 55 盤還沒畫菜的框，黃線是程式猜的，可能只圈到一半；要補畫，空盤則標成「不是菜」。</li>
+<li>還有 382 張圖待審查。</li>
+</ul>
+<h2>建議下一步</h2>
+<ol>
+<li>補完上面沒取名、沒畫框的盤子。</li>
+<li>重新建立資料集，再訓練一次。現用的品項模型只認得 10 道菜，<strong>還不認得「極上三鮮盛」</strong>；它已經有 156 盤，可以加入訓練。</li>
+<li>海膽、極上鮭魚海膽的張數最少，之後錄影可以多收這兩道。</li>
+</ol></body></html>
