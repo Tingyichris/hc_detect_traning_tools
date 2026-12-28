@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import time
 import threading
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -209,6 +210,19 @@ class Index:
                 self.feats[e["key"]] = f.astype(np.float32)
         except Exception:
             self.entries, self.feats = {}, {}
+        self._fill_edited()
+
+    def _fill_edited(self):
+        """舊索引沒記「什麼時候改過輪廓」：用縮圖的時間補（比同一段錄影最早那批晚 10 分鐘以上 = 後來改過）。"""
+        miss = defaultdict(list)
+        for e in self.entries.values():
+            if "edited" not in e:
+                p = self.dir / THUMBS / f"{e['geo']}.jpg"
+                miss[e["session"]].append((p.stat().st_mtime if p.exists() else 0, e))
+        for es in miss.values():
+            t0 = min((t for t, _ in es if t), default=0)
+            for t, e in es:
+                e["edited"] = t if t > t0 + 600 else 0
 
     def save(self):
         keys = list(self.entries)
@@ -273,7 +287,8 @@ class Index:
                 e.update(upd)
                 seen.add(key)
                 continue
-            todo.append((jp, rel, gid, geo, upd))
+            again = any(x["rel"] == rel for x in self.entries.values())      # 這張圖以前算過 → 是後來改的
+            todo.append((jp, rel, gid, geo, {**upd, "edited": time.time() if again else 0}))
 
     def refresh_one(self, rel: str) -> list[str]:
         """只重算一個標註檔（從品項頁雙擊去修輪廓、修完回來時用）。回傳這個檔案現在的 key。"""
@@ -439,6 +454,11 @@ def units_of(entries: list[dict], F: np.ndarray) -> list[list[int]]:
     return list(groups.values())
 
 
+def rep_rank(e: dict):
+    """一格有好幾盤（連拍）時，縮圖用哪一盤：最近修過輪廓的優先（不然會看到沒修的舊輪廓），都沒修過就用最清楚的。"""
+    return e.get("edited", 0), e.get("sharp", 0)
+
+
 def vote(sims: np.ndarray, labels: list[str], k: int = 5):
     if not len(sims):
         return None, 0.0
@@ -521,7 +541,7 @@ def build_view(idx: Index, cfg) -> dict:
 
     units = {}
     for u, g in enumerate(groups):
-        g = sorted(g, key=lambda i: -E[i].get("sharp", 0))           # 最清楚的當代表
+        g = sorted(g, key=lambda i: rep_rank(E[i]), reverse=True)    # 第一個當代表
         rep = E[g[0]]
         c = F[g].mean(0)
         c /= max(np.linalg.norm(c), 1e-9)

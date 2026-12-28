@@ -154,6 +154,7 @@ let filterDish = null;           // 左邊點了某道菜 → 只看這道菜
 let collapsed = {};              // 區塊收合
 let sel = new Set(), lastClick = null, focusSec = null;
 let undoS = [], changedSince = 0;
+let seq = 0;                     // 標註頁的存檔看到第幾筆了
 const NONE = "_none";
 
 function dishName(id) { if (id === NONE) return "不是菜／空盤"; const d = MENU.dishes.find(d => d.id === id); return d ? d.name : id; }
@@ -165,7 +166,7 @@ async function load(refresh) {
     try { r = await api("/api/dish/view" + (refresh ? "?refresh=1" : "")); } catch (e) { $("#ldMsg").textContent = "連不到標註工具，請從主控台重新打開"; return; }
     refresh = false;
     if (r.error) { $("#ldMsg").textContent = "出錯了：" + r.error; return; }
-    if (!r.building) { V = r.view; MENU = r.menu; break; }
+    if (!r.building) { V = r.view; MENU = r.menu; seq = r.seq; break; }
     const p = r.progress || {}, st = {scan: "檢查標註檔", embed: "計算每盤菜的特徵（第一次比較久，約 3 分鐘）", thumb: "畫縮圖", view: "分群中", load: "準備中"}[p.stage] || "讀取中";
     $("#ldMsg").textContent = st + "…";
     $("#ldSub").textContent = p.total ? `${p.done} / ${p.total}` : "";
@@ -500,25 +501,15 @@ const STATE_KEY = "dishState";
 function saveState(rel, uid) {
   sessionStorage.removeItem("dishEdited");
   try {
-    sessionStorage.setItem(STATE_KEY, JSON.stringify({V, MENU, undoS, changedSince, collapsed, filterDish,
+    sessionStorage.setItem(STATE_KEY, JSON.stringify({V, MENU, seq, undoS, changedSince, collapsed, filterDish,
       scroll: $("#main").scrollTop, rel, uid, t: Date.now()}));
   } catch (e) { sessionStorage.removeItem(STATE_KEY); }      // 太大存不下：回來時就整頁重讀
 }
-async function restoreState() {
-  let st = null, edited = [];
-  try { edited = JSON.parse(sessionStorage.getItem("dishEdited") || "[]"); } catch (e) {}
-  sessionStorage.removeItem("dishEdited");
-  try { st = JSON.parse(sessionStorage.getItem(STATE_KEY) || "null"); } catch (e) {}
-  sessionStorage.removeItem(STATE_KEY);
-  history.replaceState(null, "", "/dish");
-  if (!st || !st.V || Date.now() - st.t > 6 * 3600e3) return false;
-  ({V, MENU, undoS, changedSince, collapsed, filterDish} = st);
-  $("#loading").style.display = "flex"; $("#ldMsg").textContent = "更新剛修好的那張…"; $("#ldSub").textContent = "";
-  const rels = [...new Set([st.rel, ...edited])], relSet = new Set(rels);
+async function patchRels(rels, uid) {      // 只更新這幾個標註檔的縮圖，其他不動
+  const relSet = new Set(rels);
   const hit = Object.values(V.units).filter(u => u.members.some(k => relSet.has(k.slice(0, k.lastIndexOf("#")))));
   let r = null;
-  try { r = await api("/api/dish/patch", {rels, uid: st.uid, units: hit.map(u => ({id: u.id, members: u.members}))}); } catch (e) {}
-  $("#loading").style.display = "none";
+  try { r = await api("/api/dish/patch", {rels, uid, units: hit.map(u => ({id: u.id, members: u.members}))}); } catch (e) {}
   if (!r || !r.ok) { toast("更新那張失敗，按「重新猜」可整頁重算", 4000); }
   else {
     for (const n of r.units) {
@@ -532,7 +523,7 @@ async function restoreState() {
       Object.assign(u, {members: n.members, thumb: n.thumb, pieces: n.pieces, sharp: n.sharp,
         rel: n.rel, bucket: n.bucket, session: n.session});
     }
-    const near = st.uid && V.units[st.uid] ? findSection(st.uid) : null;
+    const near = uid && V.units[uid] ? findSection(uid) : null;
     for (const n of r.extra) {                        // 這張圖上新畫的盤子：放在原本那格旁邊
       V.units[n.id] = Object.assign({dish: null, guess: null, conf: 0}, n, {dish: null});
       if (n.dish) moveLocal(n.id, n.dish);
@@ -543,6 +534,43 @@ async function restoreState() {
       }
     }
   }
+  return r;
+}
+// 品項頁開在另一個分頁、在標註頁改完切回來：把改過的補上
+let syncing = false;
+async function syncEdits() {
+  if (document.hidden || !V || syncing || $("#loading").style.display !== "none") return;
+  syncing = true;
+  try {
+    const e = await api("/api/dish/edits?since=" + seq);
+    if (e.rels.length) {
+      const r = await patchRels(e.rels, null);
+      if (r && r.ok) {
+        seq = e.seq;
+        [...sel].forEach(u => { if (!V.units[u]) sel.delete(u); });
+        const y = $("#main").scrollTop; renderAll(); $("#main").scrollTop = y;
+        toast(`已更新在標註頁改過的 ${e.rels.length} 張`);
+      }
+    }
+  } catch (e) {}
+  syncing = false;
+}
+document.addEventListener("visibilitychange", syncEdits);
+window.addEventListener("focus", syncEdits);
+
+async function restoreState() {
+  let st = null, edited = [];
+  try { edited = JSON.parse(sessionStorage.getItem("dishEdited") || "[]"); } catch (e) {}
+  sessionStorage.removeItem("dishEdited");
+  try { st = JSON.parse(sessionStorage.getItem(STATE_KEY) || "null"); } catch (e) {}
+  sessionStorage.removeItem(STATE_KEY);
+  history.replaceState(null, "", "/dish");
+  if (!st || !st.V || Date.now() - st.t > 6 * 3600e3) return false;
+  ({V, MENU, seq, undoS, changedSince, collapsed, filterDish} = st);
+  $("#loading").style.display = "flex"; $("#ldMsg").textContent = "更新剛修好的那張…"; $("#ldSub").textContent = "";
+  try { const e = await api("/api/dish/edits?since=" + seq); seq = e.seq; edited = [...new Set([...edited, ...e.rels])]; } catch (e) {}
+  const r = await patchRels([...new Set([st.rel, ...edited])], st.uid);
+  $("#loading").style.display = "none";
   sel.clear();
   if (st.uid && V.units[st.uid]) sel.add(st.uid);     // 選好剛修的那張：直接按空白鍵／數字鍵就能收
   renderAll();

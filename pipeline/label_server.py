@@ -255,6 +255,7 @@ def api_save(req):
                 s["description"] = "已人工確認：" + desc.lstrip("⚠ ")
     d["imageData"] = None
     write_json(jp, d)
+    Dish.edits.append(jp.relative_to(State.root.resolve()).as_posix())
     Dish.dirty = True           # 品項頁下次整頁讀取時要重算，不能拿記憶體裡的舊縮圖
     return {"ok": True, "item": item_info(jp, req.get("bucket"))}
 
@@ -267,6 +268,7 @@ class Dish:
     dirty = False          # 取過名字後還沒重算（主控台的待確認數、重開頁面看到的都要更新）
     timer: threading.Timer | None = None
     error = ""
+    edits: list[str] = []  # 標註頁存過的檔案，依順序；品項頁記得看到第幾筆，回到畫面時只補後面的
     lock = threading.Lock()
     idx_lock = threading.Lock()     # 背景重算和「只重算一張」不要同時動索引
 
@@ -323,7 +325,7 @@ def api_dish_view(q):
     if Dish.building or Dish.view is None:
         pr = Dish.idx.progress if Dish.idx else {"stage": "load", "done": 0, "total": 0}
         return {"building": True, "progress": pr, "error": Dish.error}
-    return {"building": False, "view": Dish.view, "menu": D.load_menu(State.cfg)}
+    return {"building": False, "seq": len(Dish.edits), "view": Dish.view, "menu": D.load_menu(State.cfg)}
 
 
 def api_dish_patch(req):
@@ -337,7 +339,6 @@ def api_dish_patch(req):
     with Dish.idx_lock:
         if Dish.idx is None:
             Dish.idx = D.Index(State.cfg)
-        before = {k: e["geo"] for k, e in Dish.idx.entries.items()}
         now = [k for rel in rels for k in Dish.idx.refresh_one(rel)]
         ents = dict(Dish.idx.entries)
     live = lambda k: k in ents and not ents[k].get("discard")  # noqa: E731
@@ -350,8 +351,7 @@ def api_dish_patch(req):
             return {"id": uid, "members": []}
         # 同一盤連拍合併成一格時，縮圖要顯示剛修的那張（不是最清楚的那張），才看得到修改結果
         cand = [k for k in mem if rel_of(k) == rels[0]] if uid == req.get("uid") else []
-        cand = cand or [k for k in mem if before.get(k) != ents[k]["geo"]] or mem[:1]
-        rk = max(cand, key=lambda k: ents[k].get("sharp", 0))
+        rk = max(cand or mem, key=lambda k: D.rep_rank(ents[k]))
         rep = ents[rk]
         return {"id": uid, "members": [rk] + [k for k in mem if k != rk], "thumb": rep["geo"],
                 "pieces": rep.get("pieces", 1), "sharp": rep.get("sharp", 0), "dish": rep.get("dish"),
@@ -471,6 +471,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, (WEB / "dish.html").read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/dish/view":
                 return self._json(api_dish_view(q))
+            if u.path == "/api/dish/edits":
+                n = len(Dish.edits)
+                return self._json({"seq": n, "rels": list(dict.fromkeys(Dish.edits[int(q.get("since", 0)):n]))})
             if u.path == "/thumb":
                 g = q.get("g", "")
                 if not g.isalnum():
