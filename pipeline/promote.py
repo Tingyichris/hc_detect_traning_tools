@@ -71,7 +71,21 @@ def find_latest(cfg) -> Path | None:
     for d in weights_dirs(cfg):
         it = d.rglob("best.pt") if d.name != "Downloads" else d.glob("best*.pt")
         cands += [p for p in it if p.is_file()]
-    return max(cands, key=lambda p: p.stat().st_mtime, default=None)
+    # 品項模型的訓練資料夾（xxx_dish/weights/）裡也叫 best.pt，而且比較新：要看模型種類，不能只看時間
+    for p in sorted(cands, key=lambda p: p.stat().st_mtime, reverse=True):
+        if model_task(p) == "segment":
+            return p
+    return None
+
+
+def model_task(p: Path) -> str:
+    """segment＝盤子＋菜的分割模型；classify＝品項模型；讀不出來回傳空字串。"""
+    from ultralytics import YOLO
+    try:
+        return str(YOLO(str(p)).task)
+    except Exception as e:
+        print(f"⚠ 讀不出這個模型，跳過：{p}（{e}）")
+        return ""
 
 
 def file_hash(p: Path) -> str:
@@ -99,21 +113,59 @@ def write_log(cfg, key, entry):
     log_path(cfg).write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def promote_dish(cfg, new: Path, hist: Path):
-    """同一次訓練有品項模型（dish_best.pt）就一起換；沒有就沿用舊的（本機用圖庫比對）。"""
+def promote_dish(cfg, new: Path):
+    """同一次訓練有品項模型（dish_best.pt）就換上，和盤子模型有沒有換無關；沒有就沿用舊的。"""
     src = new.parent / "dish_best.pt"
-    if not src.exists():
-        print("這次訓練沒有品項模型（菜的張數還不夠），品項先用圖庫比對。")
-        return
     md = Path(cfg["models_dir"])
     cur = md / "current_dish.pt"
-    if cur.exists():
-        n = len(list(hist.glob("v*_dish_*.pt"))) + 1
-        shutil.move(str(cur), hist / f"v{n:03d}_dish_{datetime.now():%Y%m%d}.pt")
-    shutil.copy2(src, cur)
-    if (new.parent / "menu.yaml").exists():
-        shutil.copy2(new.parent / "menu.yaml", md / "current_dish_menu.yaml")
-    print(f"已換上品項模型：{cur}")
+    if not src.exists():
+        print("這次訓練沒有品項模型（菜的張數還不夠），" + ("沿用目前的品項模型。" if cur.exists() else "品項先用圖庫比對。"))
+        return
+    if cur.exists() and file_hash(cur) == file_hash(src):
+        print("品項模型已經是這一版，不用換。")
+    else:
+        if cur.exists():
+            hist = md / "history"
+            hist.mkdir(parents=True, exist_ok=True)
+            n = len(list(hist.glob("v*_dish_*.pt"))) + 1
+            shutil.move(str(cur), hist / f"v{n:03d}_dish_{datetime.now():%Y%m%d}.pt")
+        shutil.copy2(src, cur)
+        if (new.parent / "menu.yaml").exists():
+            shutil.copy2(new.parent / "menu.yaml", md / "current_dish_menu.yaml")
+        print(f"已換上品項模型：{cur}")
+    install_production_dish(cfg, cur)
+
+
+def install_production_dish(cfg, model_path: Path):
+    """把品項模型轉成 ONNX、連同菜單放進正式系統的 models/（那邊用 OpenCV 執行，不用裝 PyTorch）。
+    config.yaml 的 production_constants 留空 = 不自動放。"""
+    import os
+    import tempfile
+
+    import yaml
+    from ultralytics import YOLO
+    p = cfg.get("production_constants", PROD_DEFAULT)
+    if not p or not Path(p).exists():
+        print("⚠ 找不到正式系統，品項模型沒有放過去。")
+        return
+    out = Path(p).resolve().parents[1] / "models"
+    menu_yaml = Path(cfg["models_dir"]) / "current_dish_menu.yaml"
+    names = (yaml.safe_load(menu_yaml.read_text(encoding="utf-8")) or {}).get("dishes", {}) if menu_yaml.exists() else {}
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td) / "dish.pt"
+        shutil.copy2(model_path, tmp)
+        m = YOLO(str(tmp))
+        ids = [str(m.names[k]) for k in sorted(m.names)]
+        onnx = Path(m.export(format="onnx", imgsz=224, opset=12, simplify=False, verbose=False))
+        out.mkdir(parents=True, exist_ok=True)
+        # 先寫暫存檔再換名字，正式系統不會讀到寫一半的檔
+        shutil.copy2(onnx, out / "dish.onnx.tmp")
+        (out / "dish_menu.json.tmp").write_text(json.dumps(
+            {"source_sha1": file_hash(model_path), "classes": ids, "dishes": {k: names.get(k, k) for k in ids}},
+            ensure_ascii=False, indent=1), encoding="utf-8")
+        for f in ("dish.onnx", "dish_menu.json"):
+            os.replace(out / f"{f}.tmp", out / f)
+    print(f"已把品項模型放進正式系統：{out}（{len(ids)} 道菜，重新啟動 plate_detect 後生效）")
 
 
 def main():
@@ -137,14 +189,21 @@ def main():
     if not new.exists():
         print(f"找不到：{new}")
         return
+    task = model_task(new)
+    if task != "segment":
+        print("這不是盤子的分割模型" + ("，是品項模型。請改選同一次訓練、沒有 _dish 的資料夾裡的 best.pt，品項模型會一起換。"
+                                if task == "classify" else "，不能換。"))
+        return
     key = file_hash(new)
     if cur.exists() and file_hash(cur) == key:
         print("這個就是目前使用中的模型，不用換。")
+        promote_dish(cfg, new)
         return
     prev = read_log(cfg).get(key)
     if prev and prev.get("result") == "rejected" and not args.force:
         print(f"這個模型 {prev['time']} 比較過了，沒有比較好，所以沒換。"
               "\n確定要換請用「自己選檔案」加 --force，或等下一次訓練。")
+        promote_dish(cfg, new)
         return
     ds = args.dataset or str(sorted(Path(cfg["releases_dir"]).glob("dataset_v*.zip"))[-1])
 
@@ -159,6 +218,7 @@ def main():
             print("\n新模型沒有比較好，不換版。（確定要換請加 --force）")
             write_log(cfg, key, {"file": str(new), "time": f"{datetime.now():%Y-%m-%d %H:%M}",
                                  "result": "rejected", "old": a, "new": b})
+            promote_dish(cfg, new)
             return
 
     hist = Path(cfg["models_dir"]) / "history"
@@ -170,7 +230,7 @@ def main():
         print(f"舊模型備份：{backup}")
     shutil.copy2(new, cur)
     print(f"已換上新模型：{cur}\n  來源：{new}")
-    promote_dish(cfg, new, hist)
+    promote_dish(cfg, new)
     write_log(cfg, key, {"file": str(new), "time": f"{datetime.now():%Y-%m-%d %H:%M}", "result": "promoted"})
     guard_production(cfg, cur)
 

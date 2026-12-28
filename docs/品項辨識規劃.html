@@ -81,6 +81,10 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <td>6. 教學文件</td>
 <td><strong>完成</strong>：使用教學新增「品項：替每盤菜取名字」</td>
 </tr>
+<tr>
+<td>7. 正式系統接上品項辨識、修正換版抓錯模型</td>
+<td><strong>完成</strong>（2026-12-28）</td>
+</tr>
 </tbody>
 </table>
 <h2>一、上一版規劃的檢查結果</h2>
@@ -523,7 +527,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 </tr>
 <tr>
 <td>正式系統要不要也辨識品項</td>
-<td>這份規劃只做到「訓練工具」。正式系統要接品項辨識，另外規劃（要看那台電腦的速度）</td>
+<td>已接上（2026-12-28）：plate_detect 會用品項模型辨識每盤是哪道菜，寫進紀錄和 MQTT。信心低於 0.9 或證據不足的標「unknown」。準確度取決於每道菜的訓練張數，沒訓練過的菜可能被認成別道</td>
 </tr>
 </tbody>
 </table>

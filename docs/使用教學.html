@@ -165,7 +165,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <ul>
 <li>程式會在固定驗證集（449 張、1,775 個盤子）上分別跑新舊模型。用 CPU 跑，大約要幾分鐘。</li>
 <li><strong>換版條件</strong>：新模型的 <code>mask_iou</code> 不低於舊模型，而且 <code>boundary_iou</code> 最多只比舊模型低 0.002。</li>
-<li><strong>自動抓最新</strong>：不指定檔案時，會在 config 的 <code>weights_dir</code>（<code>G:\我的雲端硬碟\hc_訓練\weights</code>）和電腦的「下載」資料夾找最新的 best.pt。跟目前使用中的一樣就不換；比較過、沒比較好的，下次不會再重比（紀錄在 <code>models\promote_log.json</code>）。要指定檔案：<code>promote.py 某個best.pt</code>。</li>
+<li><strong>自動抓最新</strong>：不指定檔案時，會在 config 的 <code>weights_dir</code>（<code>G:\我的雲端硬碟\hc_訓練\weights</code>）和電腦的「下載」資料夾找最新的 best.pt。跟目前使用中的一樣就不換；比較過、沒比較好的，下次不會再重比（紀錄在 <code>models\promote_log.json</code>）。要指定檔案：<code>promote.py 某個best.pt</code>。名稱是 <code>_dish</code> 的訓練資料夾裡放的是品項模型，程式會自動略過，不會拿來當盤子模型比較。</li>
 <li>符合條件時，舊模型會移到 <code>models\history\</code>，新模型複製成 <code>models\current_best.pt</code>。不符合就不換。</li>
 <li>確定要換的話，可以加 <code>--force</code> 跳過比較，直接換上。</li>
 <li>如果只想看數字、不換版：<code>python D:\AI_train\pipeline\evaluate.py 模型A.pt 模型B.pt</code>，兩個模型會並排列出。</li>
@@ -658,7 +658,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <li>沒命名的菜不擋建立資料集，盤子和菜照常進 YOLO 訓練。標成「不是菜」的，菜的形狀不會輸出。</li>
 </ul>
 <p><strong>Colab</strong>：一樣按「全部執行」。第 7b 格會自動判斷：至少 2 道菜夠張數（預設每道 30 張）才訓練品項模型，產生 <code>dish_best.pt</code>；不夠就跳過，並列出還差哪幾道。</p>
-<p><strong>換版</strong>：「換上最新模型」會把同一次訓練的 <code>dish_best.pt</code> 一起換成 <code>models\current_dish.pt</code>，舊的備份到 <code>models\history\</code>。有品項模型之後，錄影切圖時會順便猜每盤是什麼菜。猜的結果要等你在品項頁確認後才算數。</p>
+<p><strong>換版</strong>：「換上最新模型」會把同一次訓練的 <code>dish_best.pt</code> 一起換成 <code>models\current_dish.pt</code>，舊的備份到 <code>models\history\</code>。有品項模型之後，錄影切圖時會順便猜每盤是什麼菜。猜的結果要等你在品項頁確認後才算數。盤子模型和品項模型分開判斷：盤子模型沒有比較好而不換時，品項模型還是會換上。同時會轉成 <code>dish.onnx</code>，連同菜單放進正式系統的 <code>D:\AI\plate_detect\models\</code>，重新啟動 plate_detect 後生效（<code>production_constants</code> 留空就不放）。</p>
 <h3>自訂類別</h3>
 <p>在標註工具上方的類別列，按最右邊的「＋」：</p>
 <ol>
