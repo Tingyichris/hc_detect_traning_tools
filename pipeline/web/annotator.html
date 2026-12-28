@@ -348,15 +348,25 @@ async function save(flags) {
   clearTimeout(saveTimer);
   const it = view_items[cur];
   const clean = shapes.map(s => { const o = {}; for (const k in s) if (!k.startsWith("_")) o[k] = s[k]; return o; });
+  const sent = JSON.stringify(shapes);
+  if (BACK_DISH) markDishEdited(it.id);
   busy("儲存中…");
   const r = await api("/api/save", {id: it.id, shapes: clean, flags: flags || {}, bucket});
   busy("");
   if (!r.ok) { toast("存檔失敗：" + r.msg, 4000); return false; }
-  dirty = false;
+  dirty = JSON.stringify(shapes) !== sent;      // 存檔途中又改了：還沒存到，不能當成存好了
   Object.assign(it, r.item);
   const j = items.findIndex(i => i.id === it.id); if (j >= 0) Object.assign(items[j], r.item);
   data.flags = Object.assign(data.flags || {}, flags || {});
   return true;
+}
+
+// 從品項頁過來的：記下改過哪幾張（可能順手按 A／D 多修了幾張），回去時全部更新縮圖
+function markDishEdited(id) {
+  try {
+    const a = JSON.parse(sessionStorage.getItem("dishEdited") || "[]");
+    if (!a.includes(id)) sessionStorage.setItem("dishEdited", JSON.stringify(a.concat(id)));
+  } catch (e) {}
 }
 
 async function confirmIt() {

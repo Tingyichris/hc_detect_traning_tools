@@ -255,6 +255,7 @@ def api_save(req):
                 s["description"] = "已人工確認：" + desc.lstrip("⚠ ")
     d["imageData"] = None
     write_json(jp, d)
+    Dish.dirty = True           # 品項頁下次整頁讀取時要重算，不能拿記憶體裡的舊縮圖
     return {"ok": True, "item": item_info(jp, req.get("bucket"))}
 
 
@@ -326,36 +327,43 @@ def api_dish_view(q):
 
 
 def api_dish_patch(req):
-    """從標註頁修完輪廓回來：只重算那一張圖，不重新分群。
-    units：品項頁上跟這張圖有關的那幾格（id、members）。回傳每格更新後的成員、縮圖、品項；
-    盤子重畫後換了新號碼的，補進原本那一格（位置不變）。"""
-    rel = req["rel"]
-    safe_path(rel)
+    """從標註頁修完輪廓回來：只重算改過的那幾張圖，不重新分群。
+    rels：改過的標註檔（第一個是雙擊打開的那張）；uid：雙擊的那一格；
+    units：品項頁上跟這些圖有關的那幾格（id、members，第一個成員是目前的代表）。
+    回傳每格更新後的成員、縮圖、品項；盤子重畫後換了新號碼的，補進原本那一格（位置不變）。"""
+    rels = list(dict.fromkeys(req["rels"]))
+    for rel in rels:
+        safe_path(rel)
     with Dish.idx_lock:
         if Dish.idx is None:
             Dish.idx = D.Index(State.cfg)
-        now = Dish.idx.refresh_one(rel)
+        before = {k: e["geo"] for k, e in Dish.idx.entries.items()}
+        now = [k for rel in rels for k in Dish.idx.refresh_one(rel)]
         ents = dict(Dish.idx.entries)
     live = lambda k: k in ents and not ents[k].get("discard")  # noqa: E731
     known = {k for u in req.get("units", []) for k in u.get("members", [])}
     fresh = [k for k in now if k not in known and live(k)]
-    pre = rel + "#"
+    rel_of = lambda k: k.rsplit("#", 1)[0]  # noqa: E731
 
     def info(uid, mem):
         if not mem:
             return {"id": uid, "members": []}
-        rep = ents[max(mem, key=lambda k: ents[k].get("sharp", 0))]
-        return {"id": uid, "members": mem, "thumb": rep["geo"], "pieces": rep.get("pieces", 1),
-                "sharp": rep.get("sharp", 0), "dish": rep.get("dish"), "rel": rep["rel"],
-                "bucket": rep["bucket"], "session": rep["session"]}
+        # 同一盤連拍合併成一格時，縮圖要顯示剛修的那張（不是最清楚的那張），才看得到修改結果
+        cand = [k for k in mem if rel_of(k) == rels[0]] if uid == req.get("uid") else []
+        cand = cand or [k for k in mem if before.get(k) != ents[k]["geo"]] or mem[:1]
+        rk = max(cand, key=lambda k: ents[k].get("sharp", 0))
+        rep = ents[rk]
+        return {"id": uid, "members": [rk] + [k for k in mem if k != rk], "thumb": rep["geo"],
+                "pieces": rep.get("pieces", 1), "sharp": rep.get("sharp", 0), "dish": rep.get("dish"),
+                "rel": rep["rel"], "bucket": rep["bucket"], "session": rep["session"]}
 
     out = []
     for u in req.get("units", []):
         mem = [k for k in u.get("members", []) if live(k)]
-        if fresh and any(k.startswith(pre) and k not in mem for k in u.get("members", [])):
-            mem += fresh
-            fresh = []
-        out.append(info(u["id"], mem))
+        lost = {rel_of(k) for k in u.get("members", []) if k not in mem}
+        add = [k for k in fresh if rel_of(k) in lost]
+        fresh = [k for k in fresh if k not in add]
+        out.append(info(u["id"], mem + add))
     return {"ok": True, "units": out, "extra": [info(k, [k]) for k in fresh]}
 
 

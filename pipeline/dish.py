@@ -353,7 +353,9 @@ class Index:
                     continue
                 pm, fm = group_masks(g, h, w)
                 r = food_crop(img, fm)
-                if r is None:
+                if r is None:                    # 改完後菜太小、切不出來：舊的那筆拿掉，不然會一直顯示舊縮圖
+                    self.entries.pop(f"{rel}#{gid}", None)
+                    self.feats.pop(f"{rel}#{gid}", None)
                     self.progress["done"] += 1
                     continue
                 crop, pieces, sharp = r

@@ -498,23 +498,26 @@ $("#main").addEventListener("dblclick", e => {
 // ---------------- 去修輪廓、修完回來：畫面保持原樣，只更新修過的那張 ----------------
 const STATE_KEY = "dishState";
 function saveState(rel, uid) {
+  sessionStorage.removeItem("dishEdited");
   try {
     sessionStorage.setItem(STATE_KEY, JSON.stringify({V, MENU, undoS, changedSince, collapsed, filterDish,
       scroll: $("#main").scrollTop, rel, uid, t: Date.now()}));
   } catch (e) { sessionStorage.removeItem(STATE_KEY); }      // 太大存不下：回來時就整頁重讀
 }
 async function restoreState() {
-  let st = null;
+  let st = null, edited = [];
+  try { edited = JSON.parse(sessionStorage.getItem("dishEdited") || "[]"); } catch (e) {}
+  sessionStorage.removeItem("dishEdited");
   try { st = JSON.parse(sessionStorage.getItem(STATE_KEY) || "null"); } catch (e) {}
   sessionStorage.removeItem(STATE_KEY);
   history.replaceState(null, "", "/dish");
   if (!st || !st.V || Date.now() - st.t > 6 * 3600e3) return false;
   ({V, MENU, undoS, changedSince, collapsed, filterDish} = st);
   $("#loading").style.display = "flex"; $("#ldMsg").textContent = "更新剛修好的那張…"; $("#ldSub").textContent = "";
-  const pre = st.rel + "#";
-  const hit = Object.values(V.units).filter(u => u.members.some(k => k.startsWith(pre)));
+  const rels = [...new Set([st.rel, ...edited])], relSet = new Set(rels);
+  const hit = Object.values(V.units).filter(u => u.members.some(k => relSet.has(k.slice(0, k.lastIndexOf("#")))));
   let r = null;
-  try { r = await api("/api/dish/patch", {rel: st.rel, units: hit.map(u => ({id: u.id, members: u.members}))}); } catch (e) {}
+  try { r = await api("/api/dish/patch", {rels, uid: st.uid, units: hit.map(u => ({id: u.id, members: u.members}))}); } catch (e) {}
   $("#loading").style.display = "none";
   if (!r || !r.ok) { toast("更新那張失敗，按「重新猜」可整頁重算", 4000); }
   else {
@@ -526,7 +529,8 @@ async function restoreState() {
         delete V.units[u.id]; continue;
       }
       if (u.dish) bumpMenu(u.dish, n.members.length - u.members.length);
-      Object.assign(u, {members: n.members, thumb: n.thumb, pieces: n.pieces, sharp: n.sharp});
+      Object.assign(u, {members: n.members, thumb: n.thumb, pieces: n.pieces, sharp: n.sharp,
+        rel: n.rel, bucket: n.bucket, session: n.session});
     }
     const near = st.uid && V.units[st.uid] ? findSection(st.uid) : null;
     for (const n of r.extra) {                        // 這張圖上新畫的盤子：放在原本那格旁邊
@@ -544,7 +548,9 @@ async function restoreState() {
   renderAll();
   $("#main").scrollTop = st.scroll || 0;
   const th = st.uid && document.querySelector(`#main .th[data-u="${CSS.escape(st.uid)}"]`);
-  if (th) { th.scrollIntoView({block: "nearest"}); toast("已更新修過的那張，其他都沒動"); }
+  if (th) { th.scrollIntoView({block: "nearest"}); }
+  if (r && r.ok) toast(st.uid && !V.units[st.uid] ? "這盤已移出品項頁（盤子刪掉、整張丟棄，或菜太小切不出來）"
+    : edited.length > 1 ? `已更新修過的 ${edited.length} 張，其他都沒動` : "已更新修過的那張，其他都沒動", 3500);
   return true;
 }
 
@@ -621,7 +627,10 @@ document.addEventListener("keydown", e => {
 document.addEventListener("keyup", e => { if (e.key === "Alt") { altDown = false; if (pvUid) showPv(pvUid, false); } });
 setInterval(() => fetch("/api/ping").catch(() => {}), 10000);    // 讓伺服器知道頁面還開著
 
-if (qs.get("back") === "1") restoreState().then(ok => { if (!ok) load(false); });
+// 按瀏覽器的「上一頁」回來也一樣要更新
+window.addEventListener("pageshow", e => { if (e.persisted && sessionStorage.getItem(STATE_KEY)) restoreState(); });
+const navType = (performance.getEntriesByType("navigation")[0] || {}).type;
+if (qs.get("back") === "1" || navType === "back_forward") restoreState().then(ok => { if (!ok) load(false); });
 else load(qs.get("refresh") === "1");
 </script>
 </body>
