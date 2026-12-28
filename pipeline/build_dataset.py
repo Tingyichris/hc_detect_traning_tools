@@ -116,7 +116,8 @@ class DishCollector:
         if not self.ids:
             return
         targets = []
-        for gid, g in DSH.groups_of(d, self.roles).items():
+        gs = DSH.groups_of(d, self.roles)
+        for gid, g in gs.items():
             dsh, _ = DSH.group_dish(g)
             if dsh in self.ids:
                 targets.append((gid, g, dsh))
@@ -131,10 +132,10 @@ class DishCollector:
         if img.shape[:2] != (h, w):
             img = cv2.resize(img, (w, h))
         for gid, g, dsh in targets:
-            _, fm = DSH.group_masks(g, h, w)
+            _, fm = DSH.group_masks(g, h, w, gs)
             r = DSH.food_crop(img, fm)
             if r is None:
-                self.skip["菜太小"] += 1
+                self.skip["菜太小或被擋住"] += 1
                 continue
             crop, _, sharp = r
             if sharp < self.min_sharp:

@@ -81,8 +81,9 @@ def _fill(shapes, h, w):
     return m
 
 
-def group_masks(g: dict, h: int, w: int):
-    """→ (盤子遮罩（挖掉菜）, 菜遮罩)。沒有畫菜但盤子缺一塊的，用凸包補（和實驗時一樣）。"""
+def group_masks(g: dict, h: int, w: int, gs: dict):
+    """→ (盤子遮罩（挖掉菜）, 菜遮罩)。沒有畫菜但盤子缺一塊的，用凸包補（和實驗時一樣）。
+    gs：同一張圖的所有盤。補出來的地方如果是別盤的東西（被前面那盤的菜擋住），就不算這盤的菜。"""
     pm, fm = _fill(g["plate"], h, w), _fill(g["food"], h, w)
     pm[fm > 0] = 0
     if not fm.any() and pm.any():
@@ -90,6 +91,12 @@ def group_masks(g: dict, h: int, w: int):
         hull = np.zeros_like(pm)
         cv2.fillPoly(hull, [cv2.convexHull(np.concatenate(cs))], 1)
         fm = cv2.morphologyEx(hull & (1 - pm), cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+        area = int(fm.sum())
+        for o in gs.values():
+            if o is not g:
+                fm[_fill(o["plate"] + o["food"], h, w) > 0] = 0
+        if fm.sum() < 0.5 * area:            # 缺的那塊大多是別盤擋住的 → 這盤看不到自己的菜
+            fm[:] = 0
     return pm, fm
 
 
@@ -136,8 +143,14 @@ def context_thumb(img: np.ndarray, m: np.ndarray, size: int = 160, food: np.ndar
     return cv2.imencode(".jpg", c, [cv2.IMWRITE_JPEG_QUALITY, 85])[1].tobytes()
 
 
-def geo_hash(rel: str, g: dict) -> str:
-    pts = [[s.get("label"), np.round(np.asarray(s["points"], float), 1).tolist()] for s in g["plate"] + g["food"]]
+RULE = 2        # 「哪裡算菜」的規則版本；改規則時加 1，舊索引會重新檢查一次
+
+
+def geo_hash(rel: str, g: dict, gs: dict) -> str:
+    ss = g["plate"] + g["food"]
+    if not g["food"]:                        # 菜是用缺口推的：會受旁邊的盤影響，旁邊改了也要重算
+        ss = ss + [s for o in gs.values() if o is not g for s in o["plate"] + o["food"]]
+    pts = [[s.get("label"), np.round(np.asarray(s["points"], float), 1).tolist()] for s in ss]
     return hashlib.sha1((rel + json.dumps(pts)).encode()).hexdigest()[:16]
 
 
@@ -206,6 +219,8 @@ class Index:
             meta = json.loads((self.dir / "index.json").read_text(encoding="utf-8"))
             F = np.load(self.dir / "feats.npy")
             for e, f in zip(meta, F):
+                if e.get("rule") != RULE:
+                    e["mtime"] = None                # 規則改過：重新檢查（輪廓沒變的不會重算特徵）
                 self.entries[e["key"]] = e
                 self.feats[e["key"]] = f.astype(np.float32)
         except Exception:
@@ -273,22 +288,23 @@ class Index:
         except Exception:
             return
         discard = bool(d.get("flags", {}).get("discard"))
-        for gid, g in groups_of(d, roles).items():
+        gs = groups_of(d, roles)
+        for gid, g in gs.items():
             if not g["food"] and not any((s.get("flags") or {}).get("has_food") for s in g["plate"]):
                 continue
             key = f"{rel}#{gid}"
-            geo = geo_hash(rel, g)
+            geo = geo_hash(rel, g, gs)
             dish, by = group_dish(g)
             guess, gconf = group_guess(g)
             e = self.entries.get(key)
-            upd = {"mtime": mt, "dish": dish, "by": by, "mguess": guess, "mconf": gconf, "discard": discard,
+            upd = {"mtime": mt, "rule": RULE, "dish": dish, "by": by, "mguess": guess, "mconf": gconf, "discard": discard,
                    "not_food": any((s.get("flags") or {}).get("not_food") for s in g["food"])}
             if e and e.get("geo") == geo and key in self.feats:
                 e.update(upd)
                 seen.add(key)
                 continue
             again = any(x["rel"] == rel for x in self.entries.values())      # 這張圖以前算過 → 是後來改的
-            todo.append((jp, rel, gid, geo, {**upd, "edited": time.time() if again else 0}))
+            todo.append((jp, rel, gid, geo, {**upd, "edited": time.time() if again and g["food"] else 0}))
 
     def refresh_one(self, rel: str) -> list[str]:
         """只重算一個標註檔（從品項頁雙擊去修輪廓、修完回來時用）。回傳這個檔案現在的 key。"""
@@ -331,7 +347,7 @@ class Index:
                 for e in es:
                     g = gs.get(e["gid"])
                     if g:
-                        pm, fm = group_masks(g, h, w)
+                        pm, fm = group_masks(g, h, w, gs)
                         (self.dir / THUMBS / f"{e['geo']}.jpg").write_bytes(context_thumb(img, pm | fm, food=fm))
             self.progress["done"] += len(es)
 
@@ -366,7 +382,7 @@ class Index:
                 g = gs.get(gid)
                 if not g:
                     continue
-                pm, fm = group_masks(g, h, w)
+                pm, fm = group_masks(g, h, w, gs)
                 r = food_crop(img, fm)
                 if r is None:                    # 改完後菜太小、切不出來：舊的那筆拿掉，不然會一直顯示舊縮圖
                     self.entries.pop(f"{rel}#{gid}", None)
@@ -645,10 +661,11 @@ class DishClassifier:
             return 0
         h, w = d["imageHeight"], d["imageWidth"]
         todo = []
-        for gid, g in groups_of(d, self.roles).items():
+        gs = groups_of(d, self.roles)
+        for gid, g in gs.items():
             if not g["food"] and not any((s.get("flags") or {}).get("has_food") for s in g["plate"]):
                 continue                      # 和品項頁一樣：有菜的盤子才猜
-            _, fm = group_masks(g, h, w)
+            _, fm = group_masks(g, h, w, gs)
             r = food_crop(img, fm)
             if r is not None:
                 todo.append((g, r[0]))
