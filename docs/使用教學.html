@@ -90,6 +90,10 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <td>建好的訓練資料集，上傳 Colab 用</td>
 </tr>
 <tr>
+<td><code>data\exports\</code></td>
+<td>「匯出某道菜」產生的圖和標記，一次匯出一個資料夾</td>
+</tr>
+<tr>
 <td><code>yolo26n_seg_train_colab.ipynb</code></td>
 <td>Colab 訓練 notebook</td>
 </tr>
@@ -659,6 +663,14 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 </ul>
 <p><strong>Colab</strong>：一樣按「全部執行」。第 7b 格會自動判斷：至少 2 道菜夠張數（預設每道 30 張）才訓練品項模型，產生 <code>dish_best.pt</code>；不夠就跳過，並列出還差哪幾道。</p>
 <p><strong>換版</strong>：「換上最新模型」會把同一次訓練的 <code>dish_best.pt</code> 一起換成 <code>models\current_dish.pt</code>，舊的備份到 <code>models\history\</code>。有品項模型之後，錄影切圖時會順便猜每盤是什麼菜。猜的結果要等你在品項頁確認後才算數。盤子模型和品項模型分開判斷：盤子模型沒有比較好而不換時，品項模型還是會換上。同時會轉成 <code>dish.onnx</code>，連同菜單放進正式系統的 <code>D:\AI\plate_detect\models\</code>，重新啟動 plate_detect 後生效（<code>production_constants</code> 留空就不放）。</p>
+<h3>匯出某道菜的圖和標記</h3>
+<p>主控台第 5 列「建立資料集」下面按「匯出某道菜」，點選菜名（可以選好幾道）再按「匯出」。完成後會自動打開資料夾。</p>
+<ul>
+<li>存在 <code>D:\AI_train\data\exports\菜名_日期_時間\</code>。每張圖有同名的 <code>.jpg</code>（圖片）和 <code>.json</code>（標記，LabelMe 格式），另有一份 <code>說明.txt</code> 寫張數和注意事項。</li>
+<li>都是複製出來的，隨便改都不會影響原本的標註。</li>
+<li>預設只留選的菜的標記。圖上其他菜沒有標記，拿去訓練時會被當成背景；要保留就勾「別道菜的標記也留著」。</li>
+<li>丟棄的圖、被前盤擋住看不到菜的盤子，不會匯出成這道菜。</li>
+</ul>
 <h3>自訂類別</h3>
 <p>在標註工具上方的類別列，按最右邊的「＋」：</p>
 <ol>

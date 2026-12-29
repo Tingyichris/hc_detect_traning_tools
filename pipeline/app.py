@@ -207,6 +207,7 @@ class App(tk.Tk):
         a, l = self._row(body, "5", "建立資料集", "原始標註＋審好的資料 → dataset_vNNN.zip")
         self._add(a, "建立", lambda: self.run("建立資料集", ["build_dataset.py"]), side="right")
         self._add(l, "開啟資料夾", lambda: self.open_path(self.cfg["releases_dir"]), kind="link", task=False)
+        self._add(l, "匯出某道菜", self.export_dish, kind="link")
 
         a, l = self._row(body, "6", "訓練", "在 Colab 執行 notebook，best.pt 會自動存到 Google Drive，不用下載")
         self._add(l, "notebook 位置", lambda: self.open_path(ROOT), kind="link", task=False)
@@ -256,6 +257,8 @@ class App(tk.Tk):
         for ln in s.splitlines():
             if ln.startswith("VIDEO:"):
                 self.new_videos.append(ln[6:].strip())
+            if ln.startswith("EXPORT:"):
+                self.export_out = ln[7:].strip()
             if ln.startswith("標註工具：http"):
                 self.server_url = ln.split("：", 1)[1].strip()
         self.txt.insert("end", s)
@@ -481,6 +484,8 @@ class App(tk.Tk):
     def _after_task(self, ok):
         if ok and self.task_name == "建立資料集":
             self.show_dataset_summary()
+        if ok and self.task_name == "匯出某道菜" and getattr(self, "export_out", None):
+            self.open_path(self.export_out)
         if ok and self.task_name == "升級：加入菜":
             from upgrade_food import is_done, state_path
             cfg = load_config(CFG_PATH)
@@ -558,6 +563,61 @@ class App(tk.Tk):
             self.proc.terminate()
 
     # ---------- 各按鈕 ----------
+    def export_dish(self):
+        """選菜名 → 把有這道菜的圖和標記複製到新資料夾。"""
+        from collections import Counter
+        from dish import dish_dir, load_menu
+        dishes = sorted(load_menu(self.cfg)["dishes"], key=lambda d: d["name"])
+        if not dishes:
+            messagebox.showinfo("匯出某道菜", "還沒有菜單。先到「品項（替菜取名字）」取名。")
+            return
+        try:
+            n = Counter(e.get("dish") for e in read_json(dish_dir(self.cfg) / "index.json") if not e.get("discard"))
+        except Exception:
+            n = Counter()
+        w = tk.Toplevel(self, bg=BG)
+        w.title("匯出某道菜")
+        w.transient(self)
+        w.resizable(False, False)
+        f = tk.Frame(w, bg=BG)
+        f.pack(padx=28, pady=22)
+        tk.Label(f, text="要匯出哪道菜？（可以選好幾道）", bg=BG, fg=FG, font=(FAM, 12, "bold")).pack(anchor="w")
+        tk.Label(f, text="圖片和標記會複製到新資料夾，原本的檔案不會動", bg=BG, fg=MUTED, font=(FAM, 9)).pack(
+            anchor="w", pady=(2, 10))
+        lf = tk.Frame(f, bg=BG)
+        lf.pack(fill="x")
+        lb = tk.Listbox(lf, selectmode="multiple", height=min(14, len(dishes)), width=36, font=(FAM, 10), bg="#FAFAFA",
+                        fg=FG, relief="flat", bd=0, highlightthickness=1, highlightbackground=LINE,
+                        selectbackground=ACCENT, selectforeground=BG, activestyle="none", exportselection=False)
+        for d in dishes:
+            lb.insert("end", f" {d['name']}" + (f"　約 {n[d['id']]} 盤" if n else ""))
+        lb.pack(side="left", fill="both", expand=True)
+        if len(dishes) > 14:
+            sb = tk.Scrollbar(lf, command=lb.yview)
+            lb.configure(yscrollcommand=sb.set)
+            sb.pack(side="right", fill="y")
+        ka = tk.BooleanVar(value=False)
+        tk.Checkbutton(f, text="同一張圖上，別道菜的標記也留著", variable=ka, bg=BG, fg=FG, activebackground=BG,
+                       selectcolor=BG, font=(FAM, 10), bd=0, highlightthickness=0).pack(anchor="w", pady=(10, 0))
+
+        def go():
+            ids = [dishes[i]["id"] for i in lb.curselection()]
+            if not ids:
+                messagebox.showinfo("匯出某道菜", "請先點選至少一道菜。", parent=w)
+                return
+            args = ["export_dish.py", "--dish", *ids] + (["--keep-all"] if ka.get() else [])
+            w.destroy()
+            self.export_out = None
+            self.run("匯出某道菜", args)
+
+        b = tk.Frame(f, bg=BG)
+        b.pack(anchor="w", pady=(16, 0))
+        Flat(b, "匯出", go, kind="primary").pack(side="left")
+        Flat(b, "取消", w.destroy).pack(side="left", padx=(8, 0))
+        Flat(b, "以前匯出的", lambda: self.open_path(Path(self.cfg["releases_dir"]).parent / "exports"), kind="link",
+             size=9).pack(side="left", padx=(12, 0))
+        w.grab_set()
+
     def pick_camera(self):
         m = tk.Menu(self, tearoff=0, bg=BG, fg=FG, activebackground=HOVER, activeforeground=FG, bd=0, font=(FAM, 10))
         for i in range(4):
