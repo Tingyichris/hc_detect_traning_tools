@@ -75,12 +75,12 @@ def option_menu(parent, var, options, width=20):
 class Flat(tk.Label):
     """圓角按鈕。kind: primary（藍底）/ secondary（白底細框）/ link（文字，滑過才有底色）/ chip（可選的小標籤）"""
 
-    def __init__(self, parent, text, command, kind="secondary", size=10):
-        self.kind, self.command, self.enabled, self.on, self.over = kind, command, True, False, False
+    def __init__(self, parent, text, command, kind="secondary", size=10, minw=0):
+        self.kind, self.command, self.enabled, self.over = kind, command, True, False
         self.pbg, self.label, k = parent["bg"], text, scale(parent)
         self.f = tkfont.Font(root=parent, family=FAM, size=size, weight="bold" if kind == "primary" else "normal")
-        self.px, self.py = {"primary": (17, 7), "secondary": (14, 7), "link": (7, 4), "chip": (10, 4)}[kind]
-        self.px, self.py = int(self.px * k), int(self.py * k)
+        self.px, self.py = {"primary": (17, 7), "secondary": (14, 7), "link": (7, 4)}[kind]
+        self.px, self.py, self.minw = int(self.px * k), int(self.py * k), int(minw * k)
         super().__init__(parent, bg=self.pbg, bd=0, padx=0, pady=0, highlightthickness=0, compound="center",
                          font=self.f, cursor="hand2")
         self._draw()
@@ -98,13 +98,11 @@ class Flat(tk.Label):
             fill, edge, fg = (ACCENT_HOVER if over else ACCENT) if self.enabled else "#B9C6DA", None, "#FFFFFF"
         elif self.kind == "secondary":
             fill, edge, fg = HOVER if over else CARD, "#CBD3DD" if self.enabled else LINE, FG
-        elif self.kind == "chip":
-            fill, edge, fg = ("#DCE8F8" if self.on else HOVER if over else self.pbg), "#8FB0E0" if self.on else LINE, FG
         else:
             fill, edge, fg = HOVER if over else self.pbg, None, ACCENT
         if not self.enabled and self.kind != "primary":
             fg = FAINT
-        w = self.f.measure(self.label) + 2 * self.px if self.label else 1
+        w = max(self.minw, self.f.measure(self.label) + 2 * self.px) if self.label else 1
         h = self.f.metrics("linespace") + 2 * self.py
         self.img = _round(w, h, int(6 * scale(self)), fill, edge, self.pbg, 1)
         super().configure(image=self.img, text=self.label, fg=fg, cursor="hand2" if self.enabled else "arrow")
@@ -118,10 +116,6 @@ class Flat(tk.Label):
 
     def set_enabled(self, on: bool):
         self.enabled = on
-        self._draw()
-
-    def set_on(self, on: bool):
-        self.on = on
         self._draw()
 
 

@@ -369,7 +369,7 @@ def make_summary(name: str, c: Counter, wr: Writer, prev: tuple[str, dict] | Non
         L.append(f"菜：train {fd[0]} ／ val {fd[1]} ／ test {fd[2]} 塊"
                  + (f"（自動推算、還沒人確認的：train {un[0]} ／ val {un[1]} ／ test {un[2]}）" if sum(un) else ""))
         if un[1] + un[2]:
-            L.append("⚠ val／test 還有沒確認的菜，「菜」的評分分數僅供參考（到「審查標註 → 檢查推算的菜」確認）")
+            L.append("⚠ val／test 還有沒確認的菜，「菜」的評分分數僅供參考（到「審查標註 → 更多 → 檢查推算的菜」確認）")
     if g("skip_pending_review"):
         L.append(f"⚠ 還有 {g('skip_pending_review')} 張待審沒確認，這次沒收進來")
     return "\n".join(L)

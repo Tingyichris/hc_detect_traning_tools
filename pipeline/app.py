@@ -65,7 +65,7 @@ class App(tk.Tk):
         self.configure(bg=BG)
         self.k = T.scale(self)
         messagebox.root = self
-        self.geometry(f"{int(800 * self.k)}x{int(770 * self.k)}")
+        self.geometry(f"{int(800 * self.k)}x{int(740 * self.k)}")
         self.minsize(int(680 * self.k), int(560 * self.k))
 
         self.proc: subprocess.Popen | None = None
@@ -110,103 +110,126 @@ class App(tk.Tk):
         self.cam_btn.pack(side="left")
 
     # ---------- 步驟列表 ----------
-    def _row(self, parent, num, title, hint):
+    # 每一步只放：標題、一句說明、主要按鈕。其他功能都收進右邊的「更多」。
+    def _row(self, parent, num, title, hint, more=None):
         k = self.k
-        row = Card(parent, padx=14, pady=7)
-        row.pack(fill="x", pady=(0, int(6 * k)))
+        row = Card(parent, padx=14, pady=10)
+        row.pack(fill="x", pady=(0, int(7 * k)))
         inner = row.body
-        badge(inner, num).pack(side="left", anchor="n", pady=(int(2 * k), 0))
+        badge(inner, num).pack(side="left")
+        slot = tk.Frame(inner, bg=CARD, width=int(74 * k), height=int(34 * k))     # 固定寬度，每一列的按鈕才會對齊
+        slot.pack(side="right", padx=(int(6 * k), 0))
+        slot.pack_propagate(False)
+        if more:
+            m = Flat(slot, "更多 ▾", lambda: self._popup(m, more()), kind="link")
+            m.pack(expand=True)
         acts = tk.Frame(inner, bg=CARD)
         acts.pack(side="right")
         txt = tk.Frame(inner, bg=CARD)
-        txt.pack(side="left", fill="x", expand=True, padx=(int(6 * k), int(10 * k)))
-        tk.Label(txt, text=title, bg=CARD, fg=FG, font=(FAM, 12, "bold"), anchor="w").pack(fill="x", padx=(int(6 * k), 0))
-        tk.Label(txt, text=hint, bg=CARD, fg=MUTED, font=(FAM, 9), anchor="w", justify="left",
-                 wraplength=int(500 * k)).pack(fill="x", padx=(int(6 * k), 0))
-        links = tk.Frame(txt, bg=CARD)
-        links.pack(fill="x", anchor="w", padx=(0, 0))
-        return acts, links
+        txt.pack(side="left", fill="x", expand=True, padx=(int(12 * k), int(10 * k)))
+        tk.Label(txt, text=title, bg=CARD, fg=FG, font=(FAM, 12, "bold"), anchor="w").pack(fill="x")
+        h = tk.Label(txt, text=hint, bg=CARD, fg=MUTED, font=(FAM, 9), anchor="w", justify="left")
+        h.pack(fill="x")
+        return acts, h
 
-    def _add(self, parent, text, cmd, kind="secondary", task=True, side="left"):
-        b = Flat(parent, text, cmd, kind=kind)
-        b.pack(side=side, padx=(0, 4) if side == "left" else (6, 0))
+    def _add(self, parent, text, cmd, kind="secondary", task=True):
+        b = Flat(parent, text, cmd, kind=kind, minw=127)
+        b.pack(side="right", padx=(int(8 * self.k), 0))
         if task:
             self.task_buttons.append(b)
         return b
 
+    def _popup(self, btn, items):
+        """「更多」選單。items：(文字, 動作, 要不要跑程式)；None＝分隔線；字串＝小標題；(文字, 動作, 要不要跑程式, 是否選取)＝單選"""
+        busy = self.proc and self.proc.poll() is None and not self.task_name.startswith("標註工具")
+        m = tk.Menu(self, tearoff=0, bg=CARD, fg=FG, activebackground=HOVER, activeforeground=FG,
+                    disabledforeground=FAINT, bd=0, relief="flat", font=(FAM, 10))
+        for it in items:
+            if it is None:
+                m.add_separator()
+            elif isinstance(it, str):
+                m.add_command(label=it, state="disabled")
+            else:
+                text, cmd, task = it[:3]
+                mark = ("✓ " if it[3] else "　 ") if len(it) > 3 else ""
+                m.add_command(label=f"  {mark}{text}  ", command=cmd, state="disabled" if task and busy else "normal")
+        self.menu = m
+        m.tk_popup(btn.winfo_rootx(), btn.winfo_rooty() + btn.winfo_height())
+
     def _build_steps(self):
         body = tk.Frame(self, bg=BG)
         body.pack(fill="x", padx=int(20 * self.k))
+        folder = lambda key: (lambda: self.open_path(self.cfg[key]))  # noqa: E731
 
         from upgrade_food import is_done
         self.upgraded = is_done(load_config(CFG_PATH))
         if not self.upgraded:
-            a, l = self._row(body, "★", "升級：加入「菜」（只做一次）",
-                             "把原本的 COCO 轉進來、從盤子推算出每盤上的菜、打開「菜」的開關。約 10 分鐘，中斷了可以再按一次接著做。")
-            self._add(a, "開始升級", self.run_upgrade, kind="primary", side="right")
+            a, _ = self._row(body, "★", "升級：加入「菜」", "只做一次，約 10 分鐘，中斷了可以再按一次")
+            self._add(a, "開始升級", self.run_upgrade, kind="primary")
             self.upgrade_row = a.master.master
 
-        a, l = self._row(body, "1", "輸送帶範圍", "已套用 plate_detect 的 ROI 與亮度／對比。鏡頭移動過才需要重畫。")
-        self._add(a, "重畫", lambda: self.run("重畫 ROI", ["make_roi.py", "--source", self.cam]), side="right")
-        self._add(a, "預覽", lambda: self.run("預覽處理後畫面", ["make_roi.py", "--show", "--source", self.cam]),
-                  side="right")
+        a, _ = self._row(body, "1", "輸送帶範圍", "鏡頭移動過才需要重畫", lambda: [
+            ("預覽畫面", lambda: self.run("預覽處理後畫面", ["make_roi.py", "--show", "--source", self.cam]), True)])
+        self._add(a, "重畫", lambda: self.run("重畫 ROI", ["make_roi.py", "--source", self.cam]))
 
-        a, l = self._row(body, "2", "錄影", "只錄影不跑模型，畫面最順。R 開始/停止　[ ] 調曝光（拖影就按 [）　Q 結束")
-        self._add(a, "開始錄影", lambda: self.run("錄影", ["record.py", "--source", self.cam]),
-                  kind="primary", side="right")
-        self._add(l, "邊錄邊標（舊方式）", lambda: self.run("邊錄邊標", ["live_capture.py", "--source", self.cam]),
-                  kind="link")
+        a, _ = self._row(body, "2", "錄影", "拍下輸送帶上的盤子", lambda: [
+            ("邊錄邊標（舊方式）", lambda: self.run("邊錄邊標", ["live_capture.py", "--source", self.cam]), True),
+            ("打開影片資料夾", folder("videos_dir"), False)])
+        self._add(a, "開始錄影", lambda: self.run("錄影", ["record.py", "--source", self.cam]), kind="primary")
 
-        a, l = self._row(body, "3", "切圖標註", "影片每 0.33 秒挑最清楚的一格，模型自動標註並挑出要審查的")
-        self._add(a, "選擇影片", self.pick_videos, side="right")
-        self._add(l, "處理最新的影片", self.latest_video, kind="link")
-        self._add(l, "影片資料夾", lambda: self.open_path(self.cfg["videos_dir"]), kind="link", task=False)
         import outliner
         c0 = load_config(CFG_PATH)
-        if any(e["key"] == "sam2" for e in outliner.available(c0)):       # 有放 SAM 2 模型檔才出現
-            self.v_outline = tk.StringVar(value="sam2" if c0.get("outline_model") == "sam2" else "mine")
-            tk.Label(l, text="描邊", bg=CARD, fg=MUTED, font=(FAM, 9)).pack(side="left", padx=(10, 6))
-            self.engine_chips = {}
-            for val, name in (("mine", "我的權重（快）"), ("sam2", "SAM 2（細，慢）")):
-                b = Flat(l, name, lambda v=val: self.set_outline(v), kind="chip", size=9)
-                b.set_on(val == self.v_outline.get())
-                b.pack(side="left", padx=(0, 4))
-                self.engine_chips[val] = b
+        self.has_sam2 = any(e["key"] == "sam2" for e in outliner.available(c0))       # 有放 SAM 2 模型檔才能選
+        self.v_outline = tk.StringVar(value="sam2" if c0.get("outline_model") == "sam2" else "mine")
 
-        a, l = self._row(body, "4", "審查標註", "在瀏覽器開啟標註工具：多邊形、智慧框選、筆刷、縮放。空白鍵確認、K 丟棄、? 看快捷鍵")
-        self.btn_review = self._add(a, "開始審查", lambda: self.run("標註工具", ["label_server.py"]),
-                                    kind="primary", side="right")
-        self._add(l, "抽查高信心", lambda: self.run("標註工具（高信心）", ["label_server.py", "--bucket", "confident"]),
-                  kind="link")
-        self.review_links = l
+        def cut_more():
+            it = [("處理最新的影片", self.latest_video, True),
+                  ("打開切好的圖片資料夾", folder("sessions_dir"), False)]
+            if self.has_sam2:
+                now = self.v_outline.get()
+                it += [None, "用什麼描邊",
+                       ("我的權重（快）", lambda: self.set_outline("mine"), False, now == "mine"),
+                       ("SAM 2（較細，但慢）", lambda: self.set_outline("sam2"), False, now == "sam2")]
+            return it
+        a, self.cut_hint = self._row(body, "3", "切圖標註", "", cut_more)
+        self._add(a, "選擇影片", self.pick_videos)
+        self._show_outline()
+
+        def review_more():
+            it = [("抽查高信心", lambda: self.run("標註工具（高信心）", ["label_server.py", "--bucket", "confident"]), True)]
+            if self.upgraded:
+                it.append(("檢查推算的菜", lambda: self.run("標註工具（檢查菜）", ["label_server.py", "--bucket", "food"]), True))
+            return it + [("審查報告", lambda: self.run("審查報告", ["review_report.py"]), True), None,
+                         ("舊版工具", lambda: self.run("審查標註（舊版）", ["review_tool.py"]), True)]
+        a, _ = self._row(body, "4", "審查標註", "檢查並修改自動標註", review_more)
+        self.btn_review = self._add(a, "開始審查", lambda: self.run("標註工具", ["label_server.py"]), kind="primary")
+        self.review_acts = a
         if self.upgraded:
-            self._add_food_link()
-        self._add(l, "審查報告", lambda: self.run("審查報告", ["review_report.py"]), kind="link")
-        self._add(l, "舊版工具", lambda: self.run("審查標註（舊版）", ["review_tool.py"]), kind="link")
+            self._add_dish_button()
 
-        a, l = self._row(body, "5", "建立資料集", "原始標註＋審好的資料 → dataset_vNNN.zip")
-        self._add(a, "建立", lambda: self.run("建立資料集", ["build_dataset.py"]), side="right")
-        self._add(l, "開啟資料夾", lambda: self.open_path(self.cfg["releases_dir"]), kind="link", task=False)
-        self._add(l, "匯出某道菜", self.export_dish, kind="link")
-        self._add(l, "匯入標記", self.import_labels, kind="link")
+        a, _ = self._row(body, "5", "建立資料集", "把審好的圖打包，準備訓練", lambda: [
+            ("匯出某道菜", self.export_dish, True), ("匯入標記", self.import_labels, True), None,
+            ("打開資料集資料夾", folder("releases_dir"), False)])
+        self._add(a, "建立", lambda: self.run("建立資料集", ["build_dataset.py"]))
 
-        a, l = self._row(body, "6", "訓練", "在 Colab 執行 notebook，best.pt 會自動存到 Google Drive，不用下載")
-        self._add(l, "notebook 位置", lambda: self.open_path(ROOT), kind="link", task=False)
-        self._add(l, "Google Drive", self.open_drive, kind="link", task=False)
+        a, _ = self._row(body, "6", "訓練", "到 Colab 上執行", lambda: [
+            ("notebook 位置", lambda: self.open_path(ROOT), False)])
+        self._add(a, "Google Drive", self.open_drive, task=False)
 
-        a, l = self._row(body, "7", "換版", "新模型在固定驗證集上比較好才換上，舊的自動備份")
-        self._add(a, "換上最新模型", lambda: self.run("比較並換版", ["promote.py"]), side="right")
-        self._add(l, "自己選檔案", self.run_promote, kind="link")
-        self._add(l, "只評估", self.run_evaluate, kind="link")
-        self._add(l, "模型資料夾", lambda: self.open_path(ROOT / "models"), kind="link", task=False)
-        self._add(l, "錄影資料夾", lambda: self.open_path(self.cfg["sessions_dir"]), kind="link", task=False)
+        a, _ = self._row(body, "7", "換版", "新模型比較好才會換上", lambda: [
+            ("自己選檔案", self.run_promote, True), ("只評估，不換", self.run_evaluate, True), None,
+            ("打開模型資料夾", lambda: self.open_path(ROOT / "models"), False)])
+        self._add(a, "換上最新模型", lambda: self.run("比較並換版", ["promote.py"]))
+
+    def _show_outline(self):
+        slow = self.has_sam2 and self.v_outline.get() == "sam2"
+        self.cut_hint.configure(text="把影片切成圖片並自動標註" + ("（SAM 2 描邊，較慢）" if slow else ""))
 
     def set_outline(self, v):
         self.v_outline.set(v)
-        for key, b in self.engine_chips.items():
-            b.set_on(key == v)
         set_cfg_value("outline_model", v)
         self.cfg["outline_model"] = v
+        self._show_outline()
         self.log("切圖時改由 SAM 2 描邊（盤子還是由你的模型找）。每盤約 3 秒，影片長的話會跑很久。\n" if v == "sam2"
                  else "切圖時由你的權重描邊。\n")
 
@@ -434,11 +457,9 @@ class App(tk.Tk):
             pass
         self.after(100, self._drain)
 
-    def _add_food_link(self):
-        self._add(self.review_links, "品項（替菜取名字）",
-                  lambda: self.run("標註工具（品項）", ["label_server.py", "--page", "dish"]), kind="link")
-        self._add(self.review_links, "檢查推算的菜",
-                  lambda: self.run("標註工具（檢查菜）", ["label_server.py", "--bucket", "food"]), kind="link")
+    def _add_dish_button(self):
+        self._add(self.review_acts, "品項命名",
+                  lambda: self.run("標註工具（品項）", ["label_server.py", "--page", "dish"]))
 
     def _server_base(self) -> str:
         from urllib.parse import urlparse
@@ -485,14 +506,14 @@ class App(tk.Tk):
             if is_done(cfg) and not self.upgraded:
                 self.upgraded = True
                 getattr(self, "upgrade_row", None) and self.upgrade_row.destroy()
-                self._add_food_link()
+                self._add_dish_button()
                 st = read_json(state_path(cfg))
                 n = st.get("suspect", 0) + st.get("suspect_missing", 0)
                 if messagebox.askyesno("升級完成",
                                        f"推算出 {st.get('food', 0)} 塊菜，其中要你看一下的有 {n} 塊"
                                        "（可疑的，加上 val／test 評分用的）。\n\n"
                                        "對的按空白鍵，錯的修改或刪掉；可以分幾次做，沒做完也不擋訓練。\n"
-                                       "之後從「審查標註 → 檢查推算的菜」繼續。\n\n要現在開始檢查嗎？"):
+                                       "之後從「審查標註 → 更多 → 檢查推算的菜」繼續。\n\n要現在開始檢查嗎？"):
                     self.after(300, lambda: self.run("標註工具（檢查菜）", ["label_server.py", "--bucket", "food"]))
                 return
         then, self._pending_then = getattr(self, "_pending_then", None), None
@@ -653,7 +674,7 @@ class App(tk.Tk):
         from dish import dish_dir, load_menu
         dishes = sorted(load_menu(self.cfg)["dishes"], key=lambda d: d["name"])
         if not dishes:
-            messagebox.showinfo("匯出某道菜", "還沒有菜單。先到「品項（替菜取名字）」取名。")
+            messagebox.showinfo("匯出某道菜", "還沒有菜單。先按第 4 步的「品項命名」取名。")
             return
         try:
             n = Counter(e.get("dish") for e in read_json(dish_dir(self.cfg) / "index.json") if not e.get("discard"))
@@ -756,11 +777,11 @@ class App(tk.Tk):
             return
         c = self.cfg
         m = Path(c["model"])
-        model = f"{m.name}（{datetime.fromtimestamp(m.stat().st_mtime):%m/%d}）" if m.exists() else "找不到模型"
+        model = f"{datetime.fromtimestamp(m.stat().st_mtime):%m/%d}" if m.exists() else "找不到模型"
         rels = sorted(Path(c["releases_dir"]).glob("dataset_v*.zip"))
         data = rels[-1].stem.replace("dataset_", "") if rels else "無"
-        roi = "ROI 已設定" if c.get("roi_file") and Path(c["roi_file"]).exists() else "ROI 未設定"
-        self.v_status.set(f"模型 {model}　·　資料集 {data}　·　{roi}　·　")
+        roi = "" if c.get("roi_file") and Path(c["roi_file"]).exists() else "還沒畫輸送帶範圍　·　"
+        self.v_status.set(f"模型 {model}　·　資料集 {data}　·　{roi}")
         self.cam_btn.configure(text=f"{self.cam} 號鏡頭")
         self._set_pending(count_pending(c))
 
