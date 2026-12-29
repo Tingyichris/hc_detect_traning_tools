@@ -26,7 +26,6 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <li><strong>最下方</strong>：目前執行狀態（綠點＝執行中）。「顯示紀錄」可以看完整輸出；執行出錯時紀錄會自動打開。一次只能執行一個工作。</li>
 </ul>
 <p>錄影和審查還是會另外開一個畫面視窗，操作方式見後面的章節。</p>
-<p><code>D:\AI_train</code> 裡另外留了 4 個個別的啟動檔（<code>1_畫ROI.bat</code>～<code>4_建立資料集.bat</code>），主控台打不開時可以用它們代替。</p>
 <h2>環境安裝</h2>
 <p>只需要裝一次。除了訓練以外，其他步驟都在本機電腦上執行，不需要 NVIDIA 顯示卡。</p>
 <ol>
@@ -34,7 +33,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <li>OpenCV 一定要是「有視窗」的版本。如果同時裝了 <code>opencv-python-headless</code>，請用 <code>pip uninstall opencv-python-headless</code> 移除，否則即時畫面和 ROI 工具的視窗打不開。安裝 roboflow 套件時會順便把它裝進來。</li>
 </ul>
 </li>
-<li><strong>標註修改工具</strong>：不用另外安裝。<code>3_審查標註.bat</code> 是內建的工具。</li>
+<li><strong>標註修改工具</strong>：不用另外安裝。主控台第 4 列的「開始審查」就是內建的工具。</li>
 <li><strong>Google Drive 電腦版</strong>：安裝並登入後，電腦會多出一個 <code>G:</code> 槽。在主控台「設定」的「Google Drive 資料夾」填 <code>G:/我的雲端硬碟/hc_訓練/dataset</code>。之後建好的資料集會自動複製到這個資料夾，Colab notebook 會自動抓最新的版本。</li>
 <li><strong>Colab notebook</strong>：把 <code>D:\AI_train\yolo26n_seg_train_colab.ipynb</code> 上傳到 Google Drive，用 Colab 開啟，並在「執行階段 → 變更執行階段類型」選 GPU。</li>
 </ol>
@@ -72,10 +71,6 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <tr>
 <td><code>盤子標註工具.bat</code></td>
 <td>開啟主控台（桌面上也有捷徑）</td>
-</tr>
-<tr>
-<td><code>1_畫ROI.bat</code> ～ <code>4_建立資料集.bat</code></td>
-<td>個別步驟的啟動檔（備用）</td>
 </tr>
 <tr>
 <td><code>work\sessions\&lt;日期_時間&gt;\</code></td>
@@ -235,7 +230,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <p>想先看看處理後的樣子：<code>python D:\AI_train\pipeline\make_roi.py --show</code>，會從鏡頭抓一張畫面，顯示模型實際看到的畫面。</p>
 <p>鏡頭移動過，就要重畫 ROI：</p>
 <ol>
-<li>雙擊 <code>1_畫ROI.bat</code>。程式會從鏡頭抓一張畫面，並先載入現有的 ROI，方便你微調。也可以改用一張圖來畫：<code>python D:\AI_train\pipeline\make_roi.py --image 某張圖.jpg</code>。</li>
+<li>主控台第 1 列按「重畫」。程式會從鏡頭抓一張畫面，並先載入現有的 ROI，方便你微調。也可以改用一張圖來畫：<code>python D:\AI_train\pipeline\make_roi.py --image 某張圖.jpg</code>。</li>
 <li>用滑鼠左鍵沿著輸送帶外緣點一圈。右鍵刪掉最後一點，按 C 全部清除。</li>
 <li>按 Enter 存檔，會跳出「處理後」的預覽畫面。</li>
 <li>存好的 <code>config\roi.json</code> 和 plate_detect 的格式相同，可以直接複製過去給 plate_detect 用，反過來也一樣。</li>
@@ -320,7 +315,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <li><code>confident\</code>：每個盤子都是高信心。只有出現還沒存過的盤子時才存，預設會直接加入訓練。</li>
 <li><code>review\</code>：至少有一個盤子需要檢查。</li>
 <li><code>empty\</code>：沒有盤子的畫面，當作負樣本。</li>
-<li>每張圖都有一個同名 JSON（LabelMe 格式），存的就是標註。用 <code>3_審查標註.bat</code> 修改。</li>
+<li>每張圖都有一個同名 JSON（LabelMe 格式），存的就是標註。用主控台第 4 列的「開始審查」修改。</li>
 <li><code>detections.jsonl</code>：每一格一行，記錄每個盤子的追蹤編號、信心、是否疑似有菜，以及 <code>bbox_xyxy</code>。外框已經換算回<strong>原始鏡頭座標</strong>，可以直接給其他系統使用。</li>
 </ul>
 <h3>什麼情況會送去檢查</h3>
@@ -391,7 +386,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <li>報告只是讓你先看一眼全部的狀況。實際修改請用主控台的「開始審查」，它會照同樣的順序排好。</li>
 </ul>
 <h3>用標註工具修改</h3>
-<p>主控台第 4 列按「開始審查」（或雙擊 <code>3_審查標註.bat</code>），會在瀏覽器打開標註工具。它只在本機執行，不連網、不用安裝；關掉分頁約 30 秒後會自動結束。分頁不小心關掉的話，再按一次「開始審查」就會重新打開。</p>
+<p>主控台第 4 列按「開始審查」，會在瀏覽器打開標註工具。它只在本機執行，不連網、不用安裝；關掉分頁約 30 秒後會自動結束。分頁不小心關掉的話，再按一次「開始審查」就會重新打開。</p>
 <p><strong>畫面配置</strong></p>
 <ul>
 <li><strong>左邊</strong>：圖片清單。上方可以切換「待審查／高信心／沒有盤子」，以及「待審／全部／已確認／丟棄」。紅點是優先度 3，橘點是 2。</li>
@@ -537,7 +532,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <ol>
 <li><strong>錄影＋切圖</strong>：主控台按「開始錄影」，錄完按 Q，主控台問要不要切圖時按「是」。</li>
 <li><strong>檢查</strong>：主控台按「開始審查」，每張按空白鍵確認或按 K 丟棄，直到「待審」歸零。</li>
-<li><strong>建資料集</strong>：雙擊 <code>4_建立資料集.bat</code>（或執行 <code>python D:\AI_train\pipeline\build_dataset.py</code>）<ul>
+<li><strong>建資料集</strong>：主控台第 5 列按「建立」（或執行 <code>python D:\AI_train\pipeline\build_dataset.py</code>）<ul>
 <li>輸出下一個版本的 <code>dataset_vNNN.zip</code>。有設定 <code>drive_dir</code> 的話，會自動複製到 Google Drive。</li>
 <li>建好後會跳出摘要，寫著這一版總共幾張（train／val／test）、原本 COCO 幾張、新資料幾張、每段錄影收了幾張（沒收的也列出原因），以及比上一版多幾張。</li>
 <li>同樣的摘要存在三個地方：zip 裡的 <code>資料集說明.txt</code>、累積所有版本的 <code>data\releases\資料集紀錄.txt</code>（最新的在最上面，也會複製到 Google Drive），以及 Colab 訓練結果資料夾裡的 <code>資料集說明.txt</code>。所以看到任何一個模型，都查得到它是用多少張訓練的。</li>
@@ -833,7 +828,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 </tr>
 <tr>
 <td>錄影畫面全黑，或是只有一小塊</td>
-<td>ROI 和鏡頭畫面對不上（鏡頭移動過，或換了鏡頭）。雙擊 <code>1_畫ROI.bat</code> 重畫</td>
+<td>ROI 和鏡頭畫面對不上（鏡頭移動過，或換了鏡頭）。主控台第 1 列按「重畫」</td>
 </tr>
 <tr>
 <td>處理後的畫面太暗或太亮</td>

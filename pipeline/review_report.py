@@ -81,7 +81,7 @@ body{{padding:24px 32px;font-size:14px;line-height:1.6}} h1{{font-size:22px;marg
 <div class='legend'><span style='color:#2a2'>■ 綠＝盤面多邊形</span><span style='color:#c90'>■ 黃＝盤中間的菜</span>
 <span style='color:#08f'>■ 藍＝水平外框</span><span style='color:#d00'>■ 紅＝要檢查的盤子／? 框＝可能漏掉的盤子</span></div>
 <h3>怎麼處理</h3><ol>
-<li>到 D:\\AI_train 雙擊 <b>3_審查標註.bat</b>，會依下面的順序一張一張打開（不用另外安裝軟體）</li>
+<li>在主控台第 4 步按<b>「開始審查」</b>，會依下面的順序一張一張打開（不用另外安裝軟體）</li>
 <li>依卡片說明修改：拖曳點修盤緣，B 筆刷可加／擦盤子範圍，F 畫菜；紅色 <b>?</b> 框確認後按 C 刪掉</li>
 <li>每張看完按 <b>空白鍵</b>＝確認並下一張；整張不要了按 <b>K</b>＝丟棄</li>
 <li>這份報告會在審查工具關掉時自動更新，重新整理這個網頁就好</li></ol>
