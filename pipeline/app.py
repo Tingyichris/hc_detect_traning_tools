@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import json
 import os
 import queue
 import re
@@ -208,6 +209,7 @@ class App(tk.Tk):
         self._add(a, "建立", lambda: self.run("建立資料集", ["build_dataset.py"]), side="right")
         self._add(l, "開啟資料夾", lambda: self.open_path(self.cfg["releases_dir"]), kind="link", task=False)
         self._add(l, "匯出某道菜", self.export_dish, kind="link")
+        self._add(l, "匯入標記", self.import_labels, kind="link")
 
         a, l = self._row(body, "6", "訓練", "在 Colab 執行 notebook，best.pt 會自動存到 Google Drive，不用下載")
         self._add(l, "notebook 位置", lambda: self.open_path(ROOT), kind="link", task=False)
@@ -486,6 +488,17 @@ class App(tk.Tk):
             self.show_dataset_summary()
         if ok and self.task_name == "匯出某道菜" and getattr(self, "export_out", None):
             self.open_path(self.export_out)
+        if ok and self.task_name in ("匯入標記（檢查）", "匯入標記"):
+            try:
+                text = self.import_out.read_text(encoding="utf-8")
+                self.import_out.unlink()
+            except OSError:
+                return
+            if self.task_name == "匯入標記":
+                messagebox.showinfo("匯入完成", text)
+            else:
+                self.after(100, lambda: self.import_confirm(json.loads(text)))
+            return
         if ok and self.task_name == "升級：加入菜":
             from upgrade_food import is_done, state_path
             cfg = load_config(CFG_PATH)
@@ -563,6 +576,105 @@ class App(tk.Tk):
             self.proc.terminate()
 
     # ---------- 各按鈕 ----------
+    def import_labels(self):
+        """選資料夾 → 先檢查（不寫入）→ 給使用者看結果 → 確認後才匯入。"""
+        d = filedialog.askdirectory(title="選擇要匯入的資料夾（zip 請先解壓縮）")
+        if d:
+            self.import_dir = d
+            self._run_import("匯入標記（檢查）", ["scan", d])
+
+    def _run_import(self, name, args):
+        import tempfile
+        self.import_out = Path(tempfile.gettempdir()) / f"plate_import_{os.getpid()}.txt"
+        self.import_out.unlink(missing_ok=True)
+        self.run(name, ["import_labels.py", *args, "--out", str(self.import_out)])
+
+    def import_confirm(self, r):
+        back = r["kind"] == "back"
+        if back and not (r["change"] or r["conflict"]):
+            messagebox.showinfo("匯入標記", f"檢查了 {r['total']} 張，標記都沒有改過，不用匯入。"
+                                + (f"\n有 {len(r['problem'])} 張有問題：\n" + "\n".join(r["problem"][:8]) if r["problem"] else ""))
+            return
+        notes = "、".join(f"{k} {n}" for k, n in r.get("notes", {}).items())
+        if not back and not r["classes"]:
+            messagebox.showinfo("匯入標記", "這個資料夾裡沒有找到可以用的標記。\n支援 LabelMe、COCO、YOLO 分割格式；"
+                                "zip 請先解壓縮。" + (f"\n\n{notes}" if notes else ""))
+            return
+        w = tk.Toplevel(self, bg=BG)
+        w.title("匯入標記")
+        w.transient(self)
+        w.resizable(False, False)
+        f = tk.Frame(w, bg=BG)
+        f.pack(padx=28, pady=22)
+
+        def text(t, fg=FG, size=10, bold=False, pady=(0, 6)):
+            tk.Label(f, text=t, bg=BG, fg=fg, justify="left", wraplength=int(460 * self.k),
+                     font=(FAM, size, "bold") if bold else (FAM, size)).pack(anchor="w", pady=pady)
+
+        chk = tk.BooleanVar(value=False)
+
+        def check(t):
+            tk.Checkbutton(f, text=t, variable=chk, bg=BG, fg=FG, activebackground=BG, selectcolor=BG, justify="left",
+                           font=(FAM, 10), bd=0, highlightthickness=0).pack(anchor="w", pady=(6, 0))
+
+        picks = {}
+        if back:
+            text("把改過的標記放回原本的標註", size=12, bold=True)
+            text(f"有改過、可以更新：{len(r['change'])} 張\n沒有改過：{r['same']} 張")
+            text("只會更新匯出的那幾盤，更新前會自動備份。", fg=MUTED, size=9)
+            if r["conflict"]:
+                text(f"匯出後，有 {len(r['conflict'])} 張在標註工具也改過：", fg=ALERT, pady=(8, 2))
+                text("\n".join(r["conflict"][:6]) + ("\n…" if len(r["conflict"]) > 6 else ""), fg=MUTED, size=8)
+                check("這幾張也用匯入的蓋掉（不勾＝保留標註工具裡的）")
+            if r["problem"]:
+                text(f"有問題、會略過：{len(r['problem'])} 張", fg=ALERT, pady=(8, 2))
+                text("\n".join(r["problem"][:6]) + ("\n…" if len(r["problem"]) > 6 else ""), fg=MUTED, size=8)
+            if r.get("extra"):
+                text(f"另外有 {r['extra']} 個標記檔不是匯出的，不會匯入。要加新圖請放到另一個資料夾。", fg=MUTED, size=9)
+        else:
+            text("加入新的圖和標記", size=12, bold=True)
+            text(f"找到 {r['images']} 張圖（{'、'.join(r['formats'])}）。請確認每個類別是什麼：")
+            grid = tk.Frame(f, bg=BG)
+            grid.pack(anchor="w", pady=(2, 6))
+            opts = {"盤子": "plate", "菜（還沒取名）": "food", "不要匯入": "skip"}
+            opts.update({f"菜名：{n}": f"dish:{n}" for n in r["menu"]})
+            for i, c in enumerate(r["classes"]):
+                o = dict(opts)
+                o.setdefault(f"菜名：{c['name']}", f"dish:{c['name']}")      # 菜單沒有的：加進菜單
+                v = tk.StringVar(value=next(k for k, x in o.items() if x == c["guess"]))
+                tk.Label(grid, text=f"{c['name']}（{c['count']} 個）", bg=BG, fg=FG, font=(FAM, 10)).grid(
+                    row=i, column=0, sticky="w", pady=2)
+                m = tk.OptionMenu(grid, v, *o)
+                m.configure(bg="#F5F5F5", fg=FG, relief="flat", bd=0, highlightthickness=0, font=(FAM, 10), width=20)
+                m.grid(row=i, column=1, sticky="w", padx=(16, 0), pady=2)
+                picks[c["name"]] = (v, o)
+            text("「菜名」是指框的是菜本身，不是整個盤子。菜單沒有的菜名會自動加進去。", fg=MUTED, size=9)
+            if notes:
+                text("會略過：" + notes, fg=ALERT, size=9)
+            check("這些標記已經人工確認過，不用再審查")
+
+        def go():
+            if back:
+                if not r["change"] and not chk.get():
+                    messagebox.showinfo("匯入標記", "沒有要更新的。要蓋掉衝突的那幾張，請先勾選。", parent=w)
+                    return
+                args = ["apply", self.import_dir] + (["--overwrite"] if chk.get() else [])
+            else:
+                mp = {k: o[v.get()] for k, (v, o) in picks.items()}
+                if all(x == "skip" for x in mp.values()):
+                    messagebox.showinfo("匯入標記", "每個類別都是「不要匯入」，請至少選一個。", parent=w)
+                    return
+                args = ["apply", self.import_dir, "--map", json.dumps(mp, ensure_ascii=False)] + (
+                    ["--reviewed"] if chk.get() else [])
+            w.destroy()
+            self._run_import("匯入標記", args)
+
+        b = tk.Frame(f, bg=BG)
+        b.pack(anchor="w", pady=(16, 0))
+        Flat(b, "匯入", go, kind="primary").pack(side="left")
+        Flat(b, "取消", w.destroy).pack(side="left", padx=(8, 0))
+        w.grab_set()
+
     def export_dish(self):
         """選菜名 → 把有這道菜的圖和標記複製到新資料夾。"""
         from collections import Counter

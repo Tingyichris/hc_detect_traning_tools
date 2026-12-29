@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import re
 import shutil
 import sys
@@ -19,6 +20,7 @@ from pathlib import Path
 
 import dish as DSH
 from common import class_roles, load_config, read_json, write_json
+from import_labels import MANIFEST
 
 
 def exports_dir(cfg) -> Path:
@@ -31,7 +33,7 @@ def export(cfg, ids: list[str], names: dict[str, str], keep_all: bool = False) -
     title = re.sub(r'[\\/:*?"<>|]', "_", title)
     out = exports_dir(cfg) / f"{title}_{datetime.now():%Y%m%d_%H%M%S}"
     tmp = out.with_name(out.name + "_未完成")            # 做完才改名，中途停掉時看得出來不完整
-    plates, st = Counter(), Counter()
+    plates, st, manifest = Counter(), Counter(), {}
     files = [p for p in sorted(root.glob("*/*/*.json")) if p.name != "session.json"]
     for n, jp in enumerate(files, 1):
         if n % 500 == 0:
@@ -44,6 +46,7 @@ def export(cfg, ids: list[str], names: dict[str, str], keep_all: bool = False) -
         if d.get("flags", {}).get("discard"):
             continue
         keep, hit = set(), []
+        orig = {id(s): copy.deepcopy(s) for s in d.get("shapes", [])}
         gs = DSH.groups_of(d, roles)
         for g in gs.values():
             dsh, _ = DSH.group_dish(g)
@@ -73,6 +76,7 @@ def export(cfg, ids: list[str], names: dict[str, str], keep_all: bool = False) -
         tmp.mkdir(parents=True, exist_ok=True)
         if not keep_all:
             d["shapes"] = [s for s in d["shapes"] if id(s) in keep]
+        manifest[stem] = {"src": jp.relative_to(root).as_posix(), "orig": [orig[id(s)] for s in d["shapes"]]}
         d["imagePath"], d["imageData"] = f"{stem}.jpg", None
         shutil.copy2(img, tmp / f"{stem}.jpg")
         write_json(tmp / f"{stem}.json", d)
@@ -96,6 +100,8 @@ def export(cfg, ids: list[str], names: dict[str, str], keep_all: bool = False) -
     for k in ("讀不到", "找不到圖"):
         if st[k]:
             lines.append(f"注意：{k}的有 {st[k]} 個，已略過。")
+    lines += ["", f"「{MANIFEST}」請留著：改完標記要匯入回去時，靠它找到原本的標註。"]
+    write_json(tmp / MANIFEST, {"exported": f"{datetime.now():%Y-%m-%d %H:%M:%S}", "files": manifest})
     (tmp / "說明.txt").write_text("\n".join(lines) + "\n", encoding="utf-8-sig")
     tmp.rename(out)
     return out, {"plates": plates, "st": st, "text": "\n".join(lines)}
