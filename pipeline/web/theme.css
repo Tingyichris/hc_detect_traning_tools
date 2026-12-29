@@ -1,0 +1,33 @@
+/* 標註頁、品項頁、審查報告共用的外觀。主控台的顏色在 ui_theme.py，改顏色時兩邊要一起改。 */
+:root{--bg:#f3f5f8;--card:#fff;--fg:#1f2937;--muted:#667085;--faint:#98a2b3;--line:#e1e6ec;--edge:#cbd3dd;--hover:#eaf0f8;--on:#dce8f8;--field:#f8fafc;
+--accent:#2b5fb8;--accent2:#234e98;--alert:#c2410c;--alertbg:#fdeee4;--ok:#2f8f5b;--okbg:#e3f3ea;--bad:#d03434;--sel:#2b7de0;--dark:#1f2937;--canvas:#e9edf2;--r:6px;--shadow:0 1px 3px #10182818;--shadow2:0 8px 28px #10182833}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Microsoft JhengHei UI","Segoe UI",sans-serif;font-size:13px;color:var(--fg);background:var(--bg);accent-color:var(--accent)}
+button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--edge);border-radius:var(--r);padding:5px 12px;cursor:pointer;white-space:nowrap}
+button:hover{background:var(--hover)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
+button.primary:hover{background:var(--accent2)}
+button.ghost{border-color:transparent;background:none}
+button.ghost:hover{background:var(--hover)}
+select,input[type=text],input[type=number]{font:inherit;color:inherit;border:1px solid var(--edge);border-radius:var(--r);background:var(--card)}
+select{padding:5px 6px}
+:is(button,select,input,a):focus-visible{outline:2px solid #2b5fb866;outline-offset:1px}
+kbd{font-family:inherit;font-size:11px;border:1px solid var(--edge);border-bottom-width:2px;border-radius:4px;padding:0 4px;background:var(--field)}
+/* 上方列：兩頁一樣 */
+header{display:flex;align-items:center;gap:14px;padding:0 16px;background:var(--card);border-bottom:1px solid var(--line)}
+header .right{display:flex;gap:8px;margin-left:auto;align-items:center}
+.brand{font-size:16px;font-weight:700;white-space:nowrap}
+.pages{display:flex;gap:2px;padding:3px;background:var(--bg);border-radius:8px;flex:none}
+.pages a{padding:4px 14px;border-radius:var(--r);color:var(--muted);text-decoration:none;font-size:13px;font-weight:600}
+.pages a:hover{color:var(--fg)}
+.pages a.on{background:var(--card);color:var(--accent);box-shadow:var(--shadow)}
+/* 提示、對話框 */
+#toast{background:var(--dark);color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;box-shadow:var(--shadow2)}
+.panel{background:var(--card);border-radius:10px;box-shadow:var(--shadow2)}
+.dlg .panel{max-height:76vh;overflow:auto}
+.panel h3{margin:0 0 12px;font-size:16px}
+.panel table{border-collapse:collapse;width:100%}
+.panel td{padding:6px;border-bottom:1px solid var(--line);vertical-align:top;line-height:1.55}
+.panel td:first-child{white-space:nowrap;width:150px}
+.note{color:var(--muted);margin-bottom:0}
+::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#c5cdd8;border-radius:5px;border:2px solid transparent;background-clip:padding-box}

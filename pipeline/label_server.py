@@ -509,6 +509,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path in ("/", "/index.html"):
                 return self._send(200, (WEB / "annotator.html").read_bytes(), "text/html; charset=utf-8")
+            if u.path == "/theme.css":
+                return self._send(200, (WEB / "theme.css").read_bytes(), "text/css; charset=utf-8")
             if u.path == "/dish":
                 return self._send(200, (WEB / "dish.html").read_bytes(), "text/html; charset=utf-8")
             if u.path == "/api/dish/view":

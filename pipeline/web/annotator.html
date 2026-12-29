@@ -3,95 +3,83 @@
 <head>
 <meta charset="utf-8">
 <title>盤子標註</title>
+<link rel="stylesheet" href="/theme.css">
 <style>
-:root{--bg:#fff;--fg:#111;--muted:#8a8a8a;--line:#ececec;--hover:#f5f5f5;--accent:#111;--alert:#d9480f;--canvas:#f2f2f2}
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;font-family:"Microsoft JhengHei UI","Segoe UI",sans-serif;font-size:13px;color:var(--fg);background:var(--bg);overflow:hidden}
-button{font:inherit;color:inherit;background:none;border:1px solid #ddd;border-radius:6px;padding:5px 12px;cursor:pointer}
-button:hover{background:var(--hover)}
-button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
-button.primary:hover{background:#333}
-button.ghost{border-color:transparent}
+html,body{height:100%;overflow:hidden}
 #app{display:grid;grid-template-columns:250px 1fr 270px;grid-template-rows:52px 1fr;height:100vh}
-header{grid-column:1/4;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}
-header .title{font-size:16px;font-weight:700}
+header{grid-column:1/4}
 header .name{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:480px}
 header .reasons{color:var(--alert);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
-header .right{display:flex;gap:8px;margin-left:auto;align-items:center}
-.badge{font-size:11px;padding:2px 8px;border-radius:10px;background:#f1f1f1;color:#555}
-.badge.done{background:#e6f4ea;color:#2b8a3e}.badge.discard{background:#f1f1f1;color:#999}.badge.todo{background:#fff4e6;color:var(--alert)}
+.badge{font-size:11px;padding:2px 8px;border-radius:10px;background:var(--bg);color:var(--muted)}
+.badge.done{background:var(--okbg);color:var(--ok)}.badge.discard{background:var(--bg);color:var(--faint)}.badge.todo{background:var(--alertbg);color:var(--alert)}
 /* 左側清單 */
-#left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#left{background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 #left .top{padding:10px 12px 6px;display:flex;flex-direction:column;gap:8px}
-select{font:inherit;padding:4px 6px;border:1px solid #ddd;border-radius:6px;background:#fff}
 .tabs{display:flex;gap:2px;flex-wrap:wrap}
 .tabs span{padding:3px 8px;border-radius:6px;cursor:pointer;color:var(--muted)}
-.tabs span.on{background:var(--fg);color:#fff}
+.tabs span.on{background:var(--on);color:var(--accent);font-weight:600}
 #list{overflow:auto;flex:1;padding:0 6px 10px}
 .it{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:6px;cursor:pointer}
-.it:hover{background:var(--hover)}.it.on{background:#ededed}
+.it:hover{background:var(--hover)}.it.on{background:var(--on)}
 .it .dot{width:7px;height:7px;border-radius:50%;flex:none}
 .it .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px}
 .it .st{font-size:11px;color:var(--muted)}
-.p3{background:#e03131}.p2{background:#f08c00}.p1{background:#adb5bd}
+.p3{background:var(--bad)}.p2{background:#f08c00}.p1{background:#adb5bd}
 /* 畫布 */
 #center{position:relative;background:var(--canvas);min-width:0;min-height:0}
 #cv{position:absolute;inset:0;width:100%;height:100%;display:block}
-#tools{position:absolute;left:12px;top:12px;display:flex;flex-direction:column;gap:4px;background:#fff;border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 1px 4px #0001}
+#tools{position:absolute;left:12px;top:12px;display:flex;flex-direction:column;gap:4px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:6px;box-shadow:0 1px 4px #10182814}
 #tools button{width:38px;height:34px;padding:0;border:none;border-radius:7px;display:flex;align-items:center;justify-content:center;position:relative}
-#tools button.on{background:var(--fg);color:#fff}
+#tools button.on{background:var(--on);color:var(--accent);font-weight:600}
 #tools .sep{height:1px;background:var(--line);margin:3px 2px}
 #tools svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 #tools button .k{position:absolute;right:3px;bottom:1px;font-size:9px;opacity:.5}
-#lab{position:absolute;left:62px;top:12px;display:flex;background:#fff;border:1px solid var(--line);border-radius:10px;padding:4px;gap:2px;box-shadow:0 1px 4px #0001}
+#lab{position:absolute;left:62px;top:12px;display:flex;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px;gap:2px;box-shadow:0 1px 4px #10182814}
 #lab span{padding:4px 12px;border-radius:7px;cursor:pointer;color:var(--muted)}
-#lab span.on{background:var(--fg);color:#fff}
+#lab span.on{background:var(--on);color:var(--accent);font-weight:600}
 #lab span i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:1px}
 #lab span.add{color:var(--muted);font-weight:600}
 #clsdlg{position:fixed;inset:0;background:#0004;display:none;align-items:center;justify-content:center;z-index:50}
-#clsdlg .box{background:#fff;border-radius:12px;padding:20px 22px;width:340px;box-shadow:0 8px 30px #0003}
+#clsdlg .box{background:var(--card);padding:20px 22px;width:340px}
 #clsdlg label{display:block;margin:10px 0 4px;color:var(--muted);font-size:12px}
 #clsdlg input[type=text]{width:100%;box-sizing:border-box;padding:7px 9px;border:1px solid var(--line);border-radius:7px;font:inherit}
 #clsdlg .roles div{padding:6px 8px;border:1px solid var(--line);border-radius:7px;margin-bottom:5px;cursor:pointer}
-#clsdlg .roles div.on{border-color:var(--fg);background:#f6f6f6}
+#clsdlg .roles div.on{border-color:var(--fg);background:var(--on)}
 #clsdlg .roles small{display:block;color:var(--muted)}
 #clsdlg .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
-#hint{position:absolute;left:0;right:0;bottom:0;padding:6px 14px;font-size:12px;color:#666;background:#ffffffd9;border-top:1px solid var(--line);display:flex;gap:18px}
+#hint{position:absolute;left:0;right:0;bottom:0;padding:6px 14px;font-size:12px;color:var(--muted);background:#ffffffee;border-top:1px solid var(--line);display:flex;gap:18px}
 #hint .r{margin-left:auto;color:var(--muted)}
-#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:70%}
+#toast{position:absolute;left:50%;top:14px;transform:translateX(-50%);opacity:0;transition:opacity .2s;pointer-events:none;max-width:70%}
 #busy{position:absolute;right:14px;top:14px;font-size:12px;color:var(--muted)}
 /* 右側 */
-#right{border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#right{background:var(--card);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 #right h4{margin:14px 14px 6px;font-size:12px;color:var(--muted);font-weight:600}
 #objs{overflow:auto;flex:1;padding:0 8px}
 .grp{margin:2px 0 6px}
 .gh{display:flex;align-items:center;gap:6px;padding:4px 6px;font-weight:600;font-size:12px}
 .sw{width:10px;height:10px;border-radius:3px;flex:none}
 .ob{display:flex;align-items:center;gap:6px;padding:5px 6px 5px 22px;border-radius:6px;cursor:pointer;font-size:12px}
-.ob:hover{background:var(--hover)}.ob.on{background:#ededed}
+.ob:hover{background:var(--hover)}.ob.on{background:var(--on)}
 .ob .t{flex:1}.ob .w{color:var(--alert)}
-.ob i{font-style:normal;color:#bbb;padding:0 3px;cursor:pointer}.ob i:hover{color:#111}
+.ob i{font-style:normal;color:var(--faint);padding:0 3px;cursor:pointer}.ob i:hover{color:var(--bad)}
 #props{border-top:1px solid var(--line);padding:10px 14px 14px;display:flex;flex-direction:column;gap:8px}
 #props .row{display:flex;align-items:center;gap:8px}
 #props label{width:52px;color:var(--muted);font-size:12px}
-#props input[type=number]{width:70px;font:inherit;padding:3px 6px;border:1px solid #ddd;border-radius:6px}
+#props input[type=number]{width:70px;font:inherit;padding:3px 6px;border:1px solid var(--edge);border-radius:6px}
 #props .desc{font-size:11px;color:var(--muted);line-height:1.5;max-height:60px;overflow:auto}
 #view{border-top:1px solid var(--line);padding:10px 14px 14px;display:flex;flex-direction:column;gap:6px;font-size:12px}
 #view .row{display:flex;align-items:center;gap:8px}
 input[type=range]{flex:1}
 .empty{color:var(--muted);padding:20px;text-align:center}
-kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fafafa}
 #help{position:absolute;inset:0;background:#0006;display:none;align-items:center;justify-content:center;z-index:5}
-#help .box{background:#fff;border-radius:12px;padding:22px 26px;width:620px;max-height:85%;overflow:auto}
-#help table{border-collapse:collapse;width:100%}#help td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
-#help td:first-child{white-space:nowrap;width:150px}
+#help .box{background:var(--card);padding:22px 26px;width:620px;max-height:85%;overflow:auto}
 </style>
 </head>
 <body>
 <div id="app">
   <header>
-    <div class="title">盤子標註</div>
-    <a href="/dish" id="toDish" style="color:var(--muted);text-decoration:none;font-weight:700;font-size:15px" title="替每盤菜取名字（品項）">品項</a>
+    <div class="brand">盤子標註</div>
+    <div class="pages"><a class="on">標註</a><a href="/dish" id="toDish" title="替每盤菜取名字（品項）">品項</a></div>
     <button id="bBack" style="display:none" title="回到品項頁">← 回品項</button>
     <div class="name" id="hName"></div>
     <span class="badge" id="hBadge"></span>
@@ -134,8 +122,8 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
       <button id="bEye" title="顯示／隱藏標註（H）"><svg viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
     </div>
     <div id="lab" title="接下來畫的形狀類別（數字鍵 1～9）"></div>
-    <div id="clsdlg"><div class="box">
-      <div style="font-weight:600;font-size:15px">新增類別</div>
+    <div id="clsdlg"><div class="box panel">
+      <h3>新增類別</h3>
       <label>名稱（顯示用，例如：紅盤、鮭魚、碗）</label><input type="text" id="cName">
       <label>英文代號（訓練出來的模型用這個名字；可留空＝和名稱一樣）</label><input type="text" id="cKey" placeholder="例如 red_plate">
       <label>類型</label>
@@ -149,8 +137,8 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
     <div id="busy"></div>
     <div id="toast"></div>
     <div id="hint"><span id="hTool"></span><span class="r" id="hPos"></span></div>
-    <div id="help"><div class="box">
-      <h3 style="margin-top:0">操作說明</h3>
+    <div id="help"><div class="box panel">
+      <h3>操作說明</h3>
       <table>
         <tr><td><kbd>V</kbd> 選取</td><td>點形狀選取；拖曳形狀＝移動；拖曳白色方點＝移動頂點；拖曳邊上的小圓點＝加頂點；右鍵點頂點＝刪除；拖曳空白處＝平移</td></tr>
         <tr><td><kbd>P</kbd> 多邊形</td><td>沿邊緣一點一點點；點回第一個點、雙擊或 <kbd>Enter</kbd> 完成；<kbd>Backspace</kbd>／右鍵刪上一點；<kbd>Esc</kbd> 取消</td></tr>
@@ -172,7 +160,7 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
         <tr><td>滾輪 · <kbd>F</kbd> · <kbd>H</kbd></td><td>縮放（以游標為中心）· 符合視窗 · 顯示／隱藏標註</td></tr>
         <tr><td>中鍵拖曳</td><td>任何工具下都可以平移</td></tr>
       </table>
-      <p style="color:#888;margin-bottom:0">修改會自動存回同一個 json。按任意處關閉。</p>
+      <p class="note">修改會自動存回同一個 json。按任意處關閉。</p>
     </div></div>
   </main>
 
@@ -472,7 +460,7 @@ function pathOf(c, p, close = true) {
 }
 function render() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  ctx.fillStyle = "#f2f2f2"; ctx.fillRect(0, 0, cw, ch);
+  ctx.fillStyle = "#e9edf2"; ctx.fillRect(0, 0, cw, ch);
   if (!imgReady) return;
   ctx.imageSmoothingEnabled = V.s < 3;
   ctx.drawImage(img, V.x, V.y, img.width * V.s, img.height * V.s);
@@ -575,7 +563,7 @@ function renderPanels() {
     idxs.forEach(i => {
       const s = shapes[i];
       const nm = nameOf(s.label);
-      const extra = s.shape_type === "polygon" ? `<span style="color:#aaa">${s.points.length} 點</span>` : "";
+      const extra = s.shape_type === "polygon" ? `<span style="color:var(--faint)">${s.points.length} 點</span>` : "";
       h += `<div class="ob ${i === sel ? "on" : ""}" data-i="${i}"><span class="t">${nm} ${extra}</span>${flagged(s) ? '<span class="w">⚠</span>' : ""}
              <i data-a="eye" title="顯示/隱藏">${s._hide ? "◌" : "●"}</i><i data-a="del" title="刪除">✕</i></div>`;
     });
@@ -597,7 +585,7 @@ function renderPanels() {
         ${CLS.map(c => `<option value="${c.key}" ${s.label === c.key ? "selected" : ""}>${c.name}${c.name !== c.key ? " " + c.key : ""}</option>`).join("")}
         ${clsOf(s.label) || s.label === "_check" ? "" : `<option selected>${s.label}（不在類別清單）</option>`}</select></div>
       <div class="row"><label>群組</label><input type="number" id="pGid" value="${s.group_id ?? ""}" ${s.label === "_check" ? "disabled" : ""}>
-        <span style="color:#aaa;font-size:11px">同一個盤子填同一個數字</span></div>
+        <span style="color:var(--faint);font-size:11px">同一個盤子填同一個數字</span></div>
       ${s.shape_type === "polygon" ? `<div class="row"><label>點數</label>${s.points.length}<button id="pSimp" style="margin-left:auto;padding:3px 10px">簡化點數</button></div>` : ""}
       <div class="desc">${(s.description || "").replace(/</g, "&lt;")}</div>`;
   } else {
@@ -887,7 +875,7 @@ let pingFail = 0;
 setInterval(() => fetch("/api/ping").then(() => { pingFail = 0; }).catch(() => {
   if (++pingFail === 2) {   // 主控台把標註工具關掉了（例如開始建立資料集）
     document.body.insertAdjacentHTML("beforeend",
-      '<div style="position:fixed;inset:0;background:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;z-index:999;font-size:18px;color:#222">標註工具已關閉，標註都已存檔，可以關掉這個分頁了。</div>');
+      '<div style="position:fixed;inset:0;background:rgba(255,255,255,.92);display:flex;align-items:center;justify-content:center;z-index:999;font-size:18px;color:var(--fg)">標註工具已關閉，標註都已存檔，可以關掉這個分頁了。</div>');
   }
 }), 5000);
 

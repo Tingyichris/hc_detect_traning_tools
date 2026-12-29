@@ -1,4 +1,4 @@
-"""盤子標註主控台：把所有步驟放在同一個視窗（簡約風格）。
+"""盤子標註主控台：把所有步驟放在同一個視窗（外觀在 ui_theme.py）。
 
 啟動：雙擊桌面的「盤子標註工具」，或 D:/AI_train/盤子標註工具.bat
 各步驟實際上還是呼叫 pipeline/ 裡的程式（錄影、審查會另外開畫面視窗），
@@ -16,7 +16,7 @@ import threading
 import time
 from datetime import datetime
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import filedialog
 import tkinter as tk
 
 PIPE = Path(__file__).resolve().parent
@@ -25,20 +25,13 @@ CFG_PATH = PIPE / "config.yaml"
 sys.path.insert(0, str(PIPE))
 
 from common import load_config, read_json  # noqa: E402
+import ui_theme as T  # noqa: E402
+from ui_theme import (ACCENT, ALERT, BG, CARD, FAINT, FAM, FG, FIELD, HOVER, LINE, MUTED, OK,  # noqa: E402
+                      Card, Flat, badge, check, dialog, messagebox, option_menu)
 
 PY = Path(sys.executable).with_name("python.exe")
 PY = PY if PY.exists() else Path(sys.executable)
 NO_WINDOW = 0x08000000 if os.name == "nt" else 0
-
-# ---- 簡約配色：黑白灰＋一個強調色 ----
-BG = "#FFFFFF"
-FG = "#111111"
-MUTED = "#8A8A8A"
-LINE = "#EEEEEE"
-HOVER = "#F5F5F5"
-ACCENT = "#111111"        # 主要按鈕（黑底白字）
-ALERT = "#D9480F"         # 待審張數
-FAM = "Microsoft JhengHei UI"
 
 
 # ---------------- 設定檔：只改值、保留註解 ----------------
@@ -65,42 +58,13 @@ def count_pending(cfg) -> int:
     return n
 
 
-# ---------------- 扁平元件 ----------------
-class Flat(tk.Label):
-    """扁平按鈕。kind: primary（黑底）/ secondary（細框）/ link（純文字）"""
-
-    def __init__(self, parent, text, command, kind="secondary", size=10):
-        self.kind, self.command, self.enabled = kind, command, True
-        if kind == "primary":
-            self.c = dict(bg=ACCENT, fg="#FFFFFF", hover="#333333")
-            kw = dict(padx=16, pady=6, font=(FAM, size, "bold"))
-        elif kind == "secondary":
-            self.c = dict(bg=BG, fg=FG, hover=HOVER)
-            kw = dict(padx=12, pady=5, font=(FAM, size), highlightthickness=1, highlightbackground="#DDDDDD")
-        else:
-            self.c = dict(bg=BG, fg=MUTED, hover=BG)
-            kw = dict(padx=4, pady=5, font=(FAM, size, "underline"))
-        super().__init__(parent, text=text, bg=self.c["bg"], fg=self.c["fg"], cursor="hand2", **kw)
-        self.bind("<Enter>", lambda e: self.enabled and self.configure(
-            bg=self.c["hover"], fg=FG if kind == "link" else self.c["fg"]))
-        self.bind("<Leave>", lambda e: self.configure(bg=self.c["bg"], fg=self.c["fg"] if self.enabled else "#BBBBBB"))
-        self.bind("<Button-1>", lambda e: self.enabled and self.command())
-
-    def set_enabled(self, on: bool):
-        self.enabled = on
-        if self.kind == "primary":
-            self.configure(bg=ACCENT if on else "#CCCCCC")
-        else:
-            self.configure(fg=self.c["fg"] if on else "#BBBBBB")
-        self.configure(cursor="hand2" if on else "arrow")
-
-
 class App(tk.Tk):
     def __init__(self):
         super().__init__()
         self.title("盤子標註")
         self.configure(bg=BG)
-        self.k = self.winfo_fpixels("1i") / 96.0
+        self.k = T.scale(self)
+        messagebox.root = self
         self.geometry(f"{int(800 * self.k)}x{int(770 * self.k)}")
         self.minsize(int(680 * self.k), int(560 * self.k))
 
@@ -123,52 +87,56 @@ class App(tk.Tk):
 
     # ---------- 標題列 ----------
     def _build_header(self):
+        k = self.k
         top = tk.Frame(self, bg=BG)
-        top.pack(fill="x", padx=28, pady=(22, 0))
-        tk.Label(top, text="盤子標註", bg=BG, fg=FG, font=(FAM, 18, "bold")).pack(side="left")
-        Flat(top, "設定", self.open_settings, kind="link").pack(side="right")
-        Flat(top, "教學", lambda: self.open_path(ROOT / "docs" / "使用教學.html"), kind="link").pack(side="right")
-
-        st = tk.Frame(self, bg=BG)
-        st.pack(fill="x", padx=28, pady=(4, 14))
+        top.pack(fill="x", padx=int(22 * k), pady=(int(12 * k), int(8 * k)))
+        right = tk.Frame(top, bg=BG)
+        right.pack(side="right", anchor="n")
+        lk = tk.Frame(right, bg=BG)
+        lk.pack(anchor="e")
+        Flat(lk, "教學", lambda: self.open_path(ROOT / "docs" / "使用教學.html"), kind="link").pack(side="left")
+        Flat(lk, "設定", self.open_settings, kind="link").pack(side="left")
+        self.v_pending = tk.StringVar()
+        self.pending_lbl = tk.Label(right, textvariable=self.v_pending, bg=BG, fg=ALERT, font=(FAM, 10))
+        self.pending_lbl.pack(anchor="e", padx=(0, int(7 * k)), pady=(int(2 * k), 0))
+        mid = tk.Frame(top, bg=BG)
+        mid.pack(side="left", fill="x", expand=True)
+        tk.Label(mid, text="盤子標註", bg=BG, fg=FG, font=(FAM, 17, "bold")).pack(anchor="w")
+        st = tk.Frame(mid, bg=BG)
+        st.pack(anchor="w")
         self.v_status = tk.StringVar()
         tk.Label(st, textvariable=self.v_status, bg=BG, fg=MUTED, font=(FAM, 9)).pack(side="left")
         self.cam_btn = Flat(st, "", self.pick_camera, kind="link", size=9)
         self.cam_btn.pack(side="left")
-        self.v_pending = tk.StringVar()
-        self.pending_lbl = tk.Label(st, textvariable=self.v_pending, bg=BG, fg=ALERT, font=(FAM, 9, "bold"))
-        self.pending_lbl.pack(side="right")
-        tk.Frame(self, bg=LINE, height=1).pack(fill="x", padx=28)
 
     # ---------- 步驟列表 ----------
     def _row(self, parent, num, title, hint):
-        row = tk.Frame(parent, bg=BG)
-        row.pack(fill="x", pady=0)
-        inner = tk.Frame(row, bg=BG)
-        inner.pack(fill="x", pady=9)
-        tk.Label(inner, text=num, bg=BG, fg="#C8C8C8", font=(FAM, 15), width=2, anchor="w").pack(side="left", anchor="n")
-        txt = tk.Frame(inner, bg=BG)
-        txt.pack(side="left", fill="x", expand=True, padx=(6, 12))
-        tk.Label(txt, text=title, bg=BG, fg=FG, font=(FAM, 11, "bold"), anchor="w").pack(fill="x")
-        tk.Label(txt, text=hint, bg=BG, fg=MUTED, font=(FAM, 9), anchor="w", justify="left",
-                 wraplength=int(440 * self.k)).pack(fill="x")
-        acts = tk.Frame(inner, bg=BG)
-        acts.pack(side="right", anchor="n")
-        links = tk.Frame(txt, bg=BG)
-        links.pack(fill="x", anchor="w")
-        tk.Frame(row, bg=LINE, height=1).pack(fill="x")
+        k = self.k
+        row = Card(parent, padx=14, pady=7)
+        row.pack(fill="x", pady=(0, int(6 * k)))
+        inner = row.body
+        badge(inner, num).pack(side="left", anchor="n", pady=(int(2 * k), 0))
+        acts = tk.Frame(inner, bg=CARD)
+        acts.pack(side="right")
+        txt = tk.Frame(inner, bg=CARD)
+        txt.pack(side="left", fill="x", expand=True, padx=(int(6 * k), int(10 * k)))
+        tk.Label(txt, text=title, bg=CARD, fg=FG, font=(FAM, 12, "bold"), anchor="w").pack(fill="x", padx=(int(6 * k), 0))
+        tk.Label(txt, text=hint, bg=CARD, fg=MUTED, font=(FAM, 9), anchor="w", justify="left",
+                 wraplength=int(500 * k)).pack(fill="x", padx=(int(6 * k), 0))
+        links = tk.Frame(txt, bg=CARD)
+        links.pack(fill="x", anchor="w", padx=(0, 0))
         return acts, links
 
     def _add(self, parent, text, cmd, kind="secondary", task=True, side="left"):
         b = Flat(parent, text, cmd, kind=kind)
-        b.pack(side=side, padx=(0, 6) if side == "left" else (6, 0))
+        b.pack(side=side, padx=(0, 4) if side == "left" else (6, 0))
         if task:
             self.task_buttons.append(b)
         return b
 
     def _build_steps(self):
         body = tk.Frame(self, bg=BG)
-        body.pack(fill="x", padx=28)
+        body.pack(fill="x", padx=int(20 * self.k))
 
         from upgrade_food import is_done
         self.upgraded = is_done(load_config(CFG_PATH))
@@ -197,11 +165,13 @@ class App(tk.Tk):
         c0 = load_config(CFG_PATH)
         if any(e["key"] == "sam2" for e in outliner.available(c0)):       # 有放 SAM 2 模型檔才出現
             self.v_outline = tk.StringVar(value="sam2" if c0.get("outline_model") == "sam2" else "mine")
-            tk.Label(l, text="描邊：", bg=BG, fg=MUTED, font=(FAM, 9)).pack(side="left", padx=(8, 0))
+            tk.Label(l, text="描邊", bg=CARD, fg=MUTED, font=(FAM, 9)).pack(side="left", padx=(10, 6))
+            self.engine_chips = {}
             for val, name in (("mine", "我的權重（快）"), ("sam2", "SAM 2（細，慢）")):
-                tk.Radiobutton(l, text=name, value=val, variable=self.v_outline, command=self.set_outline, bg=BG, fg=FG,
-                               activebackground=BG, selectcolor=BG, font=(FAM, 9), bd=0, highlightthickness=0,
-                               cursor="hand2").pack(side="left")
+                b = Flat(l, name, lambda v=val: self.set_outline(v), kind="chip", size=9)
+                b.set_on(val == self.v_outline.get())
+                b.pack(side="left", padx=(0, 4))
+                self.engine_chips[val] = b
 
         a, l = self._row(body, "4", "審查標註", "在瀏覽器開啟標註工具：多邊形、智慧框選、筆刷、縮放。空白鍵確認、K 丟棄、? 看快捷鍵")
         self.btn_review = self._add(a, "開始審查", lambda: self.run("標註工具", ["label_server.py"]),
@@ -231,8 +201,10 @@ class App(tk.Tk):
         self._add(l, "模型資料夾", lambda: self.open_path(ROOT / "models"), kind="link", task=False)
         self._add(l, "錄影資料夾", lambda: self.open_path(self.cfg["sessions_dir"]), kind="link", task=False)
 
-    def set_outline(self):
-        v = self.v_outline.get()
+    def set_outline(self, v):
+        self.v_outline.set(v)
+        for key, b in self.engine_chips.items():
+            b.set_on(key == v)
         set_cfg_value("outline_model", v)
         self.cfg["outline_model"] = v
         self.log("切圖時改由 SAM 2 描邊（盤子還是由你的模型找）。每盤約 3 秒，影片長的話會跑很久。\n" if v == "sam2"
@@ -241,10 +213,10 @@ class App(tk.Tk):
     # ---------- 底部：狀態＋可收合的紀錄 ----------
     def _build_footer(self):
         self.footer = tk.Frame(self, bg=BG)
-        self.footer.pack(fill="both", expand=True, padx=28, pady=(10, 18))
+        self.footer.pack(fill="both", expand=True, padx=int(24 * self.k), pady=(int(2 * self.k), int(10 * self.k)))
         bar = tk.Frame(self.footer, bg=BG)
         bar.pack(fill="x")
-        self.dot = tk.Label(bar, text="●", bg=BG, fg="#CCCCCC", font=(FAM, 9))
+        self.dot = tk.Label(bar, text="●", bg=BG, fg=FAINT, font=(FAM, 9))
         self.dot.pack(side="left")
         self.v_task = tk.StringVar(value="待命")
         tk.Label(bar, textvariable=self.v_task, bg=BG, fg=MUTED, font=(FAM, 9)).pack(side="left", padx=(4, 0))
@@ -255,7 +227,7 @@ class App(tk.Tk):
         self.btn_stop.set_enabled(False)
 
         self.logbox = tk.Frame(self.footer, bg=BG)
-        self.txt = tk.Text(self.logbox, height=8, wrap="word", font=("Consolas", 9), bg="#FAFAFA", fg="#333333",
+        self.txt = tk.Text(self.logbox, height=8, wrap="word", font=(FAM, 9), bg=CARD, fg=FG,
                            relief="flat", bd=0, padx=10, pady=8, highlightthickness=1, highlightbackground=LINE)
         sb = tk.Scrollbar(self.logbox, command=self.txt.yview, relief="flat", bd=0, width=10)
         self.txt.configure(yscrollcommand=sb.set)
@@ -287,13 +259,8 @@ class App(tk.Tk):
 
     # ---------- 設定視窗 ----------
     def open_settings(self):
-        w = tk.Toplevel(self, bg=BG)
-        w.title("設定")
-        w.transient(self)
-        w.resizable(False, False)
-        f = tk.Frame(w, bg=BG)
-        f.pack(padx=28, pady=22)
-        tk.Label(f, text="設定", bg=BG, fg=FG, font=(FAM, 14, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 12))
+        w, f = dialog(self, "設定")
+        tk.Label(f, text="設定", bg=CARD, fg=FG, font=(FAM, 14, "bold")).grid(row=0, column=0, sticky="w", pady=(0, 12))
         c = self.cfg
         pre = c.get("preprocess") or {}
         fields = [
@@ -311,28 +278,26 @@ class App(tk.Tk):
         vs = {}
         r = 1
         for key, label, val, hint in fields:
-            tk.Label(f, text=label, bg=BG, fg=FG, font=(FAM, 10)).grid(row=r, column=0, sticky="w", pady=(6, 0))
+            tk.Label(f, text=label, bg=CARD, fg=FG, font=(FAM, 10)).grid(row=r, column=0, sticky="w", pady=(6, 0))
             v = tk.StringVar(value=str(val))
-            e = tk.Entry(f, textvariable=v, width=34 if key == "drive_dir" else 10, relief="flat", bg="#F5F5F5",
-                         fg=FG, font=(FAM, 10), highlightthickness=1, highlightbackground="#E5E5E5",
-                         highlightcolor="#999999", insertbackground=FG)
+            e = tk.Entry(f, textvariable=v, width=34 if key == "drive_dir" else 10, relief="flat", bg=FIELD,
+                         fg=FG, font=(FAM, 10), highlightthickness=1, highlightbackground=LINE,
+                         highlightcolor=ACCENT, insertbackground=FG)
             e.grid(row=r, column=1, sticky="w", padx=(16, 0), pady=(6, 0), ipady=3)
             if key == "drive_dir":
                 Flat(f, "選擇", lambda v_=v: v_.set((filedialog.askdirectory(parent=w) or v_.get()).replace("\\", "/")),
                      kind="link", size=9).grid(row=r, column=2, padx=(6, 0), pady=(6, 0))
-            tk.Label(f, text=hint, bg=BG, fg=MUTED, font=(FAM, 8)).grid(row=r + 1, column=1, columnspan=2, sticky="w",
+            tk.Label(f, text=hint, bg=CARD, fg=MUTED, font=(FAM, 8)).grid(row=r + 1, column=1, columnspan=2, sticky="w",
                                                                         padx=(16, 0))
             vs[key] = v
             r += 2
         inc = tk.BooleanVar(value=bool(c.get("include_confident")))
-        tk.Checkbutton(f, text="高信心的自動標註直接加入訓練", variable=inc, bg=BG, fg=FG, activebackground=BG,
-                       selectcolor=BG, font=(FAM, 10), bd=0, highlightthickness=0).grid(
+        check(f, "高信心的自動標註直接加入訓練", inc).grid(
             row=r, column=0, columnspan=3, sticky="w", pady=(12, 0))
         rf = tk.BooleanVar(value=c.get("refine", "auto") != "off")
-        tk.Checkbutton(f, text="盤子精修（遮罩像方框時用顏色修成盤面）", variable=rf, bg=BG, fg=FG,
-                       activebackground=BG, selectcolor=BG, font=(FAM, 10), bd=0, highlightthickness=0).grid(
+        check(f, "盤子精修（遮罩像方框時用顏色修成盤面）", rf).grid(
             row=r + 1, column=0, columnspan=3, sticky="w", pady=(4, 0))
-        btns = tk.Frame(f, bg=BG)
+        btns = tk.Frame(f, bg=CARD)
         btns.grid(row=r + 2, column=0, columnspan=3, sticky="w", pady=(18, 0))
 
         def save():
@@ -372,7 +337,6 @@ class App(tk.Tk):
         Flat(btns, "儲存", save, kind="primary").pack(side="left")
         Flat(btns, "取消", w.destroy).pack(side="left", padx=(8, 0))
         Flat(btns, "完整設定檔", lambda: self.open_path(CFG_PATH), kind="link", size=9).pack(side="left", padx=(12, 0))
-        w.grab_set()
 
     # ---------- 執行子程式 ----------
     @property
@@ -402,7 +366,7 @@ class App(tk.Tk):
             return
         self.task_name = name
         self.v_task.set(f"{name}　執行中")
-        self.dot.configure(fg="#2F9E44")
+        self.dot.configure(fg=OK)
         self.btn_stop.set_enabled(True)
         if not name.startswith("標註工具"):
             for b in self.task_buttons:
@@ -458,7 +422,7 @@ class App(tk.Tk):
                     self.txt.insert("end", f"— {self.task_name} 結束{'' if ok else f'（代碼 {val}）'} —\n")
                     self.txt.see("end")
                     self.v_task.set(f"{self.task_name} 完成" if ok else f"{self.task_name} 有錯誤，請看紀錄")
-                    self.dot.configure(fg="#CCCCCC" if ok else ALERT)
+                    self.dot.configure(fg=FAINT if ok else ALERT)
                     if not ok and not self.log_open:
                         self.toggle_log()
                     self.btn_stop.set_enabled(False)
@@ -616,22 +580,16 @@ class App(tk.Tk):
             messagebox.showinfo("匯入標記", "這個資料夾裡沒有找到可以用的標記。\n支援 LabelMe、COCO、YOLO 分割格式；"
                                 "zip 請先解壓縮。" + (f"\n\n{notes}" if notes else ""))
             return
-        w = tk.Toplevel(self, bg=BG)
-        w.title("匯入標記")
-        w.transient(self)
-        w.resizable(False, False)
-        f = tk.Frame(w, bg=BG)
-        f.pack(padx=28, pady=22)
+        w, f = dialog(self, "匯入標記")
 
         def text(t, fg=FG, size=10, bold=False, pady=(0, 6)):
-            tk.Label(f, text=t, bg=BG, fg=fg, justify="left", wraplength=int(460 * self.k),
+            tk.Label(f, text=t, bg=CARD, fg=fg, justify="left", wraplength=int(460 * self.k),
                      font=(FAM, size, "bold") if bold else (FAM, size)).pack(anchor="w", pady=pady)
 
         chk = tk.BooleanVar(value=False)
 
-        def check(t):
-            tk.Checkbutton(f, text=t, variable=chk, bg=BG, fg=FG, activebackground=BG, selectcolor=BG, justify="left",
-                           font=(FAM, 10), bd=0, highlightthickness=0).pack(anchor="w", pady=(6, 0))
+        def tick(t):
+            check(f, t, chk).pack(anchor="w", pady=(6, 0))
 
         picks = {}
         if back:
@@ -641,7 +599,7 @@ class App(tk.Tk):
             if r["conflict"]:
                 text(f"匯出後，有 {len(r['conflict'])} 張在標註工具也改過：", fg=ALERT, pady=(8, 2))
                 text("\n".join(r["conflict"][:6]) + ("\n…" if len(r["conflict"]) > 6 else ""), fg=MUTED, size=8)
-                check("這幾張也用匯入的蓋掉（不勾＝保留標註工具裡的）")
+                tick("這幾張也用匯入的蓋掉（不勾＝保留標註工具裡的）")
             if r["problem"]:
                 text(f"有問題、會略過：{len(r['problem'])} 張", fg=ALERT, pady=(8, 2))
                 text("\n".join(r["problem"][:6]) + ("\n…" if len(r["problem"]) > 6 else ""), fg=MUTED, size=8)
@@ -650,7 +608,7 @@ class App(tk.Tk):
         else:
             text("加入新的圖和標記", size=12, bold=True)
             text(f"找到 {r['images']} 張圖（{'、'.join(r['formats'])}）。請確認每個類別是什麼：")
-            grid = tk.Frame(f, bg=BG)
+            grid = tk.Frame(f, bg=CARD)
             grid.pack(anchor="w", pady=(2, 6))
             opts = {"盤子": "plate", "菜（還沒取名）": "food", "不要匯入": "skip"}
             opts.update({f"菜名：{n}": f"dish:{n}" for n in r["menu"]})
@@ -658,16 +616,15 @@ class App(tk.Tk):
                 o = dict(opts)
                 o.setdefault(f"菜名：{c['name']}", f"dish:{c['name']}")      # 菜單沒有的：加進菜單
                 v = tk.StringVar(value=next(k for k, x in o.items() if x == c["guess"]))
-                tk.Label(grid, text=f"{c['name']}（{c['count']} 個）", bg=BG, fg=FG, font=(FAM, 10)).grid(
+                tk.Label(grid, text=f"{c['name']}（{c['count']} 個）", bg=CARD, fg=FG, font=(FAM, 10)).grid(
                     row=i, column=0, sticky="w", pady=2)
-                m = tk.OptionMenu(grid, v, *o)
-                m.configure(bg="#F5F5F5", fg=FG, relief="flat", bd=0, highlightthickness=0, font=(FAM, 10), width=20)
+                m = option_menu(grid, v, o)
                 m.grid(row=i, column=1, sticky="w", padx=(16, 0), pady=2)
                 picks[c["name"]] = (v, o)
             text("「菜名」是指框的是菜本身，不是整個盤子。菜單沒有的菜名會自動加進去。", fg=MUTED, size=9)
             if notes:
                 text("會略過：" + notes, fg=ALERT, size=9)
-            check("這些標記已經人工確認過，不用再審查")
+            tick("這些標記已經人工確認過，不用再審查")
 
         def go():
             if back:
@@ -685,11 +642,10 @@ class App(tk.Tk):
             w.destroy()
             self._run_import("匯入標記", args)
 
-        b = tk.Frame(f, bg=BG)
+        b = tk.Frame(f, bg=CARD)
         b.pack(anchor="w", pady=(16, 0))
         Flat(b, "匯入", go, kind="primary").pack(side="left")
         Flat(b, "取消", w.destroy).pack(side="left", padx=(8, 0))
-        w.grab_set()
 
     def export_dish(self):
         """選菜名 → 把有這道菜的圖和標記複製到新資料夾。"""
@@ -703,20 +659,15 @@ class App(tk.Tk):
             n = Counter(e.get("dish") for e in read_json(dish_dir(self.cfg) / "index.json") if not e.get("discard"))
         except Exception:
             n = Counter()
-        w = tk.Toplevel(self, bg=BG)
-        w.title("匯出某道菜")
-        w.transient(self)
-        w.resizable(False, False)
-        f = tk.Frame(w, bg=BG)
-        f.pack(padx=28, pady=22)
-        tk.Label(f, text="要匯出哪道菜？（可以選好幾道）", bg=BG, fg=FG, font=(FAM, 12, "bold")).pack(anchor="w")
-        tk.Label(f, text="會匯出這道菜的全部圖片，原本的檔案不會動。只要其中幾張請按「自己挑圖」", bg=BG, fg=MUTED, font=(FAM, 9)).pack(
+        w, f = dialog(self, "匯出某道菜")
+        tk.Label(f, text="要匯出哪道菜？（可以選好幾道）", bg=CARD, fg=FG, font=(FAM, 12, "bold")).pack(anchor="w")
+        tk.Label(f, text="會匯出這道菜的全部圖片，原本的檔案不會動。只要其中幾張請按「自己挑圖」", bg=CARD, fg=MUTED, font=(FAM, 9)).pack(
             anchor="w", pady=(2, 10))
-        lf = tk.Frame(f, bg=BG)
+        lf = tk.Frame(f, bg=CARD)
         lf.pack(fill="x")
-        lb = tk.Listbox(lf, selectmode="multiple", height=min(14, len(dishes)), width=36, font=(FAM, 10), bg="#FAFAFA",
+        lb = tk.Listbox(lf, selectmode="multiple", height=min(14, len(dishes)), width=36, font=(FAM, 10), bg=FIELD,
                         fg=FG, relief="flat", bd=0, highlightthickness=1, highlightbackground=LINE,
-                        selectbackground=ACCENT, selectforeground=BG, activestyle="none", exportselection=False)
+                        selectbackground=ACCENT, selectforeground="#FFFFFF", activestyle="none", exportselection=False)
         for d in dishes:
             lb.insert("end", f" {d['name']}" + (f"　約 {n[d['id']]} 盤" if n else ""))
         lb.pack(side="left", fill="both", expand=True)
@@ -725,8 +676,7 @@ class App(tk.Tk):
             lb.configure(yscrollcommand=sb.set)
             sb.pack(side="right", fill="y")
         ka = tk.BooleanVar(value=False)
-        tk.Checkbutton(f, text="同一張圖上，別道菜的標記也留著", variable=ka, bg=BG, fg=FG, activebackground=BG,
-                       selectcolor=BG, font=(FAM, 10), bd=0, highlightthickness=0).pack(anchor="w", pady=(10, 0))
+        check(f, "同一張圖上，別道菜的標記也留著", ka).pack(anchor="w", pady=(10, 0))
 
         def go():
             ids = [dishes[i]["id"] for i in lb.curselection()]
@@ -738,7 +688,7 @@ class App(tk.Tk):
             self.export_out = None
             self.run("匯出某道菜", args)
 
-        b = tk.Frame(f, bg=BG)
+        b = tk.Frame(f, bg=CARD)
         b.pack(anchor="w", pady=(16, 0))
         Flat(b, "匯出", go, kind="primary").pack(side="left")
         Flat(b, "取消", w.destroy).pack(side="left", padx=(8, 0))
@@ -749,7 +699,6 @@ class App(tk.Tk):
         Flat(b, "自己挑圖…", pick_images).pack(side="left", padx=(8, 0))
         Flat(b, "以前匯出的", lambda: self.open_path(Path(self.cfg["releases_dir"]).parent / "exports"), kind="link",
              size=9).pack(side="left", padx=(12, 0))
-        w.grab_set()
 
     def pick_camera(self):
         m = tk.Menu(self, tearoff=0, bg=BG, fg=FG, activebackground=HOVER, activeforeground=FG, bd=0, font=(FAM, 10))

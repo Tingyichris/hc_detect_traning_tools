@@ -66,14 +66,15 @@ def build_report(cfg=None):
     folder_html = "".join(f"<li><a href='{Path(f).as_uri()}'>{html.escape(f)}</a></li>" for f in folders)
     page = f"""<!DOCTYPE html><html lang='zh-Hant'><meta charset='utf-8'><title>盤子審查報告</title>
 <style>
-body{{font-family:'Microsoft JhengHei',sans-serif;margin:24px;background:#f6f7f9;color:#222}}
-h1{{font-size:22px}} .sum{{font-size:15px;margin-bottom:12px}}
+{(Path(__file__).resolve().parent / 'web' / 'theme.css').read_text(encoding='utf-8')}
+body{{padding:24px 32px;font-size:14px;line-height:1.6}} h1{{font-size:22px;margin:0 0 6px}} h3{{margin:18px 0 6px}} a{{color:var(--accent)}}
+.sum{{color:var(--muted);margin-bottom:12px}} .sum b{{color:var(--alert)}}
 .legend span{{display:inline-block;margin-right:16px}}
-.card{{display:flex;gap:16px;background:#fff;border-radius:8px;padding:12px;margin:12px 0;box-shadow:0 1px 3px #0002}}
-.card img{{max-width:520px;border-radius:4px}} .info{{font-size:14px}} code{{font-size:12px;color:#555;word-break:break-all}}
-.p3{{background:#d33;color:#fff;padding:2px 8px;border-radius:4px}} .p2{{background:#f80;color:#fff;padding:2px 8px;border-radius:4px}}
-.p1{{background:#888;color:#fff;padding:2px 8px;border-radius:4px}} .bad{{background:#900;color:#fff;padding:2px 8px;border-radius:4px}}
-.detail{{color:#555}}
+.card{{display:flex;gap:16px;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px;margin:12px 0}}
+.card img{{max-width:520px;border-radius:4px}} code{{font-size:12px;color:var(--muted);word-break:break-all}}
+.p1,.p2,.p3,.bad{{color:#fff;padding:2px 8px;border-radius:4px;font-size:12px}}
+.p3{{background:var(--bad)}} .p2{{background:var(--alert)}} .p1{{background:var(--muted)}} .bad{{background:#8f1d1d}}
+.detail{{color:var(--muted)}}
 </style>
 <h1>盤子審查報告</h1>
 <div class='sum'>產生時間 {datetime.now():%Y-%m-%d %H:%M}　｜　待檢查 <b>{len(pending)}</b> 張　｜　已完成 {done} 張</div>

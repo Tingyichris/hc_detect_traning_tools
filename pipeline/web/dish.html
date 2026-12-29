@@ -3,32 +3,22 @@
 <head>
 <meta charset="utf-8">
 <title>品項</title>
+<link rel="stylesheet" href="/theme.css">
 <style>
-:root{--bg:#fff;--fg:#111;--muted:#8a8a8a;--line:#ececec;--hover:#f5f5f5;--accent:#111;--alert:#d9480f;--sel:#1c7ed6}
-*{box-sizing:border-box}
-html,body{margin:0;height:100%;font-family:"Microsoft JhengHei UI","Segoe UI",sans-serif;font-size:13px;color:var(--fg);background:var(--bg);overflow:hidden}
-button{font:inherit;color:inherit;background:none;border:1px solid #ddd;border-radius:6px;padding:4px 11px;cursor:pointer;white-space:nowrap}
-button:hover{background:var(--hover)}
-button.primary{background:var(--accent);color:#fff;border-color:var(--accent);font-weight:600}
-button.primary:hover{background:#333}
-button.ghost{border-color:transparent}
+html,body{height:100%;overflow:hidden}
 #app{display:grid;grid-template-columns:230px 1fr;grid-template-rows:52px 1fr;height:100vh}
-header{grid-column:1/3;display:flex;align-items:center;gap:14px;padding:0 16px;border-bottom:1px solid var(--line)}
-.pages{display:flex;gap:2px}
-.pages a{padding:5px 12px;border-radius:7px;color:var(--muted);text-decoration:none;font-size:15px;font-weight:700}
-.pages a.on{background:var(--fg);color:#fff}
+header{grid-column:1/3}
 #stat{color:var(--muted);font-size:12px}
 #stat b{color:var(--alert);font-weight:600}
-header .right{display:flex;gap:8px;margin-left:auto;align-items:center}
 /* 左側菜單 */
-#left{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+#left{background:var(--card);border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
 #left .top{padding:10px 10px 6px;display:flex;flex-direction:column;gap:6px}
-#q{width:100%;padding:6px 8px;border:1px solid #ddd;border-radius:7px;font:inherit}
+#q{width:100%;padding:6px 8px;border:1px solid var(--edge);border-radius:7px;font:inherit}
 #menu{overflow:auto;flex:1;padding:0 6px 10px}
 .mi{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:6px;cursor:pointer;user-select:none}
-.mi:hover{background:var(--hover)}.mi.on{background:#ededed;font-weight:600}
+.mi:hover{background:var(--hover)}.mi.on{background:var(--on);font-weight:600}
 .mi.drop{outline:2px dashed var(--sel)}
-.mi .k{width:14px;color:#bbb;font-size:11px;text-align:right;flex:none}
+.mi .k{width:14px;color:var(--faint);font-size:11px;text-align:right;flex:none}
 .mi .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mi .c{color:var(--muted);font-size:11px}
 .mi .w{color:var(--alert);font-size:11px}
@@ -36,59 +26,57 @@ header .right{display:flex;gap:8px;margin-left:auto;align-items:center}
 /* 主區 */
 #main{overflow:auto;min-width:0;position:relative;padding:6px 20px 80px;user-select:none}
 .sec{margin:14px 0 4px}
-.sh{display:flex;align-items:center;gap:10px;padding:6px 0;position:sticky;top:-6px;background:#fff;z-index:2}
+.sh{display:flex;align-items:center;gap:10px;padding:6px 0;position:sticky;top:-6px;background:var(--bg);z-index:2}
 .sh .t{font-weight:600;font-size:14px;cursor:pointer}
 .sh .t .arr{display:inline-block;width:14px;color:var(--muted)}
 .sh .m{color:var(--muted);font-size:12px}
 .sh .b{margin-left:auto;display:flex;gap:6px}
 .sec.unnamed .sh .t{color:var(--alert)}
 .grid{display:flex;flex-wrap:wrap;gap:4px}
-.th{position:relative;width:120px;height:120px;border-radius:6px;overflow:hidden;background:#f2f2f2;cursor:pointer;outline-offset:-3px}
+.th{position:relative;width:120px;height:120px;border-radius:6px;overflow:hidden;background:#e3e8ee;cursor:pointer;outline-offset:-3px}
 .th img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
 .th.sel{outline:3px solid var(--sel)}
 .th .x{position:absolute;right:3px;top:3px;background:#000a;color:#fff;font-size:10px;padding:0 4px;border-radius:4px}
 .th .p{position:absolute;left:3px;top:3px;background:#fffd;font-size:10px;padding:0 4px;border-radius:4px}
 .th .g{position:absolute;left:0;right:0;bottom:0;background:#000a;color:#fff;font-size:10px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.th .e{position:absolute;right:3px;top:19px;background:#2f9e44;color:#fff;font-size:10px;padding:0 4px;border-radius:4px}
-#bHide.on{background:#2f9e44;color:#fff;border-color:#2f9e44}
+.th .e{position:absolute;right:3px;top:19px;background:var(--ok);color:#fff;font-size:10px;padding:0 4px;border-radius:4px}
+#bHide.on{background:var(--ok);color:#fff;border-color:var(--ok)}
 .th.blur img{opacity:.55}
 .th .yn{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:stretch;background:#000b;color:#fff;font-size:11px;height:24px}
 .th .yn span{flex:1;min-width:0;padding:0 3px;line-height:24px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center}
 .th .yn b{width:28px;display:flex;align-items:center;justify-content:center;font-size:14px;cursor:pointer}
-.th .yn b.y{background:#2f9e44}.th .yn b.n{background:#e03131}
+.th .yn b.y{background:var(--ok)}.th .yn b.n{background:var(--bad)}
 .th .yn b:hover{filter:brightness(1.25)}
 .empty{color:var(--muted);padding:40px;text-align:center;font-size:14px;line-height:1.8}
 #band{position:fixed;border:1px solid var(--sel);background:#1c7ed622;pointer-events:none;display:none;z-index:10}
-#pv{position:fixed;display:none;z-index:20;background:#fff;border-radius:10px;box-shadow:0 6px 24px #0004;padding:6px;pointer-events:none}
+#pv{position:fixed;display:none;z-index:20;background:var(--card);border-radius:10px;box-shadow:0 6px 24px #0004;padding:6px;pointer-events:none}
 #pv img,#pv canvas{display:block;border-radius:6px;max-width:520px}
-#pv .cap{font-size:11px;color:#555;padding:4px 2px 0;max-width:520px}
-#toast{position:fixed;left:50%;top:60px;transform:translateX(-50%);background:#111;color:#fff;padding:8px 16px;border-radius:8px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:70%}
-#bar{position:fixed;left:250px;right:20px;bottom:14px;background:#111;color:#fff;border-radius:10px;padding:8px 14px;display:none;align-items:center;gap:10px;z-index:30;box-shadow:0 4px 16px #0003}
-#bar button{border-color:#555;color:#fff}#bar button:hover{background:#333}
+#pv .cap{font-size:11px;color:var(--muted);padding:4px 2px 0;max-width:520px}
+#toast{position:fixed;left:50%;top:60px;transform:translateX(-50%);opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:70%}
+#bar{position:fixed;left:250px;right:20px;bottom:14px;background:var(--dark);color:#fff;border-radius:10px;padding:8px 14px;display:none;align-items:center;gap:10px;z-index:30;box-shadow:0 4px 16px #0003}
+#bar button{background:none;border-color:#5b6675;color:#fff}#bar button:hover{background:#374151}
 #bar .hint{color:#aaa;font-size:12px;margin-left:auto}
 /* 對話框 */
 .dlg{position:fixed;inset:0;background:#0004;display:none;align-items:flex-start;justify-content:center;z-index:50;padding-top:12vh}
-.dlg .box{background:#fff;border-radius:12px;padding:18px 20px;width:380px;box-shadow:0 8px 30px #0003}
-.dlg h3{margin:0 0 10px;font-size:15px}
-.dlg input[type=text]{width:100%;padding:8px 10px;border:1px solid #ddd;border-radius:7px;font:inherit;font-size:14px}
+.dlg .box{background:var(--card);padding:18px 20px;width:380px}
+.dlg input[type=text]{width:100%;padding:8px 10px;border:1px solid var(--edge);border-radius:7px;font:inherit;font-size:14px}
 #pkList{max-height:300px;overflow:auto;margin-top:6px}
 #pkList div{padding:6px 10px;border-radius:6px;cursor:pointer}
-#pkList div.on{background:#ededed}
+#pkList div.on{background:var(--on)}
 #pkList div small{color:var(--muted);margin-left:6px}
 .dlg .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:12px}
-#ctx{position:fixed;display:none;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0002;z-index:55;padding:4px}
+#ctx{position:fixed;display:none;background:var(--card);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 16px #0002;z-index:55;padding:4px}
 #ctx div{padding:6px 14px;border-radius:5px;cursor:pointer}#ctx div:hover{background:var(--hover)}
-#loading{position:fixed;inset:52px 0 0 230px;background:#fffe;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:40;font-size:14px}
-#loading .pb{width:320px;height:6px;background:#eee;border-radius:3px;overflow:hidden}
-#loading .pb i{display:block;height:100%;background:#111;width:0}
-kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width:2px;border-radius:4px;padding:0 4px;background:#fafafa}
+#loading{position:fixed;inset:52px 0 0 230px;background:#f3f5f8f2;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;z-index:40;font-size:14px}
+#loading .pb{width:320px;height:6px;background:var(--line);border-radius:3px;overflow:hidden}
+#loading .pb i{display:block;height:100%;background:var(--accent);width:0}
 #help .box{width:600px}
-#help td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}#help td:first-child{white-space:nowrap;width:150px}
 </style>
 </head>
 <body>
 <div id="app">
   <header>
+    <div class="brand">盤子標註</div>
     <div class="pages"><a href="/?bucket=review" id="toLabel">標註</a><a class="on" id="tabDish">品項</a></div>
     <div id="stat"></div>
     <div class="right">
@@ -113,14 +101,14 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
 <div id="bar"><span id="barN"></span><button id="bbName">取名字…（Enter）</button><button id="bbOk">猜的對（空白鍵）</button>
   <button id="bbNone">不是菜（X）</button><button id="bbExport" title="把選起來的圖和標記複製到新資料夾，可以用別的軟體修，再從主控台「匯入標記」放回來">匯出圖和標記</button><button id="bbClear">取消選取（Esc）</button>
   <span class="hint">點左邊菜名或按數字鍵 = 搬到那道菜</span></div>
-<div id="loading"><div id="ldMsg">讀取中…</div><div class="pb"><i id="ldBar"></i></div><div id="ldSub" style="color:#888;font-size:12px"></div></div>
-<div class="dlg" id="picker"><div class="box">
+<div id="loading"><div id="ldMsg">讀取中…</div><div class="pb"><i id="ldBar"></i></div><div id="ldSub" style="color:var(--muted);font-size:12px"></div></div>
+<div class="dlg" id="picker"><div class="box panel">
   <h3 id="pkTitle">取名字</h3>
   <input type="text" id="pkQ" placeholder="輸入菜名，例如：鮭魚握（2 貫）">
   <div id="pkList"></div>
   <div class="btns"><button id="pkCancel">取消</button></div>
 </div></div>
-<div class="dlg" id="help"><div class="box">
+<div class="dlg" id="help"><div class="box panel">
   <h3>品項頁操作說明</h3>
   <table>
     <tr><td>排序</td><td>最需要你處理的在最上面：未命名的群 → 系統猜但不確定 → 系統很有把握（收合）</td></tr>
@@ -135,11 +123,11 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
     <tr><td>雙擊縮圖</td><td>到「標註」頁修這一盤的輪廓，修完按空白鍵自動回來</td></tr>
     <tr><td>×3</td><td>同一盤被連拍了 3 次，合成一張；命名一次，整組都套用</td></tr>
     <tr><td>已修</td><td>這盤的輪廓修過了（×N 會寫修了幾張）。右上角「隱藏已修的」＝只看還沒修的</td></tr>
-    <tr><td>匯出圖和標記</td><td>選好圖 → 下面黑色列按「匯出圖和標記」，會複製到新資料夾並打開。改完從主控台「匯入標記」放回來</td></tr>
+    <tr><td>匯出圖和標記</td><td>選好圖 → 下面深色列按「匯出圖和標記」，會複製到新資料夾並打開。改完從主控台「匯入標記」放回來</td></tr>
     <tr><td>左邊菜單</td><td>點一下＝看這道菜所有已確認的盤；右鍵＝改名／刪除；把一道菜拖到另一道上＝合併。⚠＝張數不夠訓練</td></tr>
     <tr><td>重新猜</td><td>命名一些之後按，系統會用你剛命名的資料重新猜剩下的</td></tr>
   </table>
-  <p style="color:#888;margin-bottom:0">所有修改直接存回標註檔。按任意處關閉。</p>
+  <p class="note">所有修改直接存回標註檔。按任意處關閉。</p>
 </div></div>
 <div id="ctx"></div>
 
@@ -195,7 +183,7 @@ function renderStat() {
   $("#stat").innerHTML = (todo ? `<b>待確認 ${todo}</b>` : "都處理好了 ✓") +
     ` · 未命名 ${groups} 群 · 已命名 ${MENU.dishes.length} 道 · 有菜的盤子 ${c.plates || 0}` +
     ` · 門檻 ${V.thr}${V.cover != null ? `（自動算出：可自動收 ${Math.round(V.cover * 100)}%）` : "（命名多一點會自動調整）"}` +
-    (changedSince ? ` · <span style="color:#1c7ed6">已改 ${changedSince} 盤，按「重新猜」更新</span>` : "");
+    (changedSince ? ` · <span style="color:var(--accent)">已改 ${changedSince} 盤，按「重新猜」更新</span>` : "");
   $("#bUndo").disabled = !undoS.length;
 }
 
