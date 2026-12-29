@@ -85,6 +85,10 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <td>7. 正式系統接上品項辨識、修正換版抓錯模型</td>
 <td><strong>完成</strong>（2026-12-28）</td>
 </tr>
+<tr>
+<td>8. 品項資料改成「每段錄影、每道菜前 80% 訓練、後 20% 驗證」</td>
+<td><strong>完成</strong>（2026-12-29）。原本第 4 段錄影整段留作驗證，「極上三鮮盛」只剩 14 張可訓練；要重新建立資料集並到 Colab 重訓才會生效</td>
+</tr>
 </tbody>
 </table>
 <h2>一、上一版規劃的檢查結果</h2>
@@ -121,7 +125,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <td>4</td>
 <td>品項的訓練／驗證集隨機分</td>
 <td>同一盤同時出現在訓練和驗證，分數看起來很高，其實是作弊</td>
-<td><strong>依錄影場次分</strong>：整段錄影只進 train 或只進 val</td>
+<td><strong>依錄影場次分</strong>：整段錄影只進 train 或只進 val（2026-12-29 改成：每段錄影、每道菜各自切，前 80% 訓練、後 20% 驗證，同一波連拍不拆開）</td>
 </tr>
 <tr>
 <td>5</td>
@@ -188,7 +192,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <td>13</td>
 <td>品項「依錄影場次分 train／val」不實際</td>
 <td>目前只有 3 段錄影，很多菜只出現在其中一段，切下去 val 會缺菜</td>
-<td>改成：<strong>錄影累積到 4 段以上</strong>才依場次分；在那之前，用時間切段（每段幾分鐘），並在摘要註明「品項驗證分數可能偏樂觀」</td>
+<td>改成：<strong>錄影累積到 4 段以上</strong>才依場次分；在那之前，用時間切段（每段幾分鐘），並在摘要註明「品項驗證分數可能偏樂觀」。<strong>2026-12-29 再改</strong>：有 4 段以後，整段留作驗證會讓只在那段出現的菜沒得訓練，所以一律每段錄影、每道菜各自切，前 80% 訓練、後 20% 驗證</td>
 </tr>
 <tr>
 <td>14</td>
@@ -471,7 +475,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <h3>資料集 zip 的內容</h3>
 <pre><code>dataset_v006.zip
 ├ seg/        ← YOLO：盤子(0)、菜(1)，跟現在一樣的格式
-├ dish/       ← 品項：train/鮭魚握/*.jpg、val/鮭魚握/*.jpg …（依錄影場次分）
+├ dish/       ← 品項：train/鮭魚握/*.jpg、val/鮭魚握/*.jpg …（每段錄影前 80%／後 20%）
 ├ menu.yaml   ← 菜單（代號、中文名）
 └ 資料集說明.txt  ← 多出「每道菜幾張」「哪些菜不足 30 張」
 </code></pre>
@@ -537,7 +541,7 @@ img{max-width:100%;border:1px solid #eee;border-radius:6px}</style></head><body>
 <ol>
 <li><strong>升級按鈕</strong>：COCO 轉成場次（保留切分）、推算菜、可疑分數、打開 <code>food</code>，可中斷重跑。</li>
 <li><strong>品項頁（基本）</strong>：分群、取名字、搬移、丟棄、復原、跳到標註頁修改。</li>
-<li><strong>建立資料集</strong>：產生 <code>seg/</code> 和 <code>dish/</code>、依錄影場次切分、摘要加上品項統計。</li>
+<li><strong>建立資料集</strong>：產生 <code>seg/</code> 和 <code>dish/</code>、每段錄影前 80%／後 20% 切分、摘要加上品項統計。</li>
 <li><strong>Colab notebook</strong>：加上第二段品項訓練（自動判斷要不要訓練）；續訓格自己檢查資料。</li>
 <li><strong>預標接上品項</strong>：錄影預標時帶出品項和信心，只問不確定的；圖庫比對。</li>
 <li><strong>教學文件</strong>：更新「使用教學」。</li>

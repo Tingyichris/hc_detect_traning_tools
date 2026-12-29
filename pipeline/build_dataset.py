@@ -38,6 +38,7 @@ from maskutil import coco_seg_to_mask, iou, mask_to_polygon, polygon_to_mask
 
 SPLIT_MAP = {"train": "train", "valid": "val", "val": "val", "test": "test"}
 MIN_ROUNDTRIP_IOU = 0.97
+BURST_GAP = 60        # 同一道菜隔超過 60 格（30 fps 約 2 秒）沒出現，就當成下一波
 
 
 class Writer:
@@ -99,7 +100,7 @@ class Writer:
 
 class DishCollector:
     """品項訓練資料：每盤「人確認過品項」的菜切下來（盤子塗灰）→ dish/{train,val}/{菜單代號}/xxx.jpg
-    切分：原本 COCO 照原本（val、test → val）；錄影依場次分（4 段以上），不然每段錄影的最後 20% 當 val。"""
+    切分：原本 COCO 照原本（val、test → val）；錄影看 _split。"""
 
     def __init__(self, cfg, roles):
         self.menu = DSH.load_menu(cfg)
@@ -147,22 +148,27 @@ class DishCollector:
                                "jpg": cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes()})
 
     def _split(self):
-        free = [it for it in self.items if it["split"] is None]
-        sess = sorted({it["session"] for it in free})
-        if len(sess) >= 4:
-            self.mode = "依錄影場次分"
-            val = set(sess[3::4]) or {sess[-1]}
-            for it in free:
-                it["split"] = "val" if it["session"] in val else "train"
-        else:
-            self.mode = "每段錄影的最後 20% 當驗證（錄影少於 4 段，驗證分數可能偏樂觀）"
-            by = defaultdict(list)
-            for it in free:
-                by[it["session"]].append(it)
-            for its in by.values():
-                its.sort(key=lambda it: it["order"])
-                for k, it in enumerate(its):
-                    it["split"] = "val" if k >= 0.8 * len(its) else "train"
+        """每段錄影、每道菜各自切：前面約 80% 訓練、最後約 20% 驗證。
+        同一盤會連拍很多張，所以只在兩波之間（隔超過 BURST_GAP 格）切，同一波不拆開；只有一波就全部給訓練。"""
+        self.mode = "每段錄影每道菜的最後約 20% 當驗證，分數可能偏樂觀"
+        by = defaultdict(list)
+        for it in self.items:
+            if it["split"] is None:
+                by[(it["session"], it["dish"])].append(it)
+        for its in by.values():
+            its.sort(key=lambda it: it["order"])
+            cuts = [k for k in range(1, len(its)) if self._new_burst(its[k - 1]["order"], its[k]["order"])]
+            cut = min(cuts, key=lambda k: abs(k - 0.8 * len(its)), default=len(its))
+            if cut < 0.5 * len(its):        # 後面那一波太大：寧可沒有驗證，也不要讓訓練圖變少
+                cut = len(its)
+            for k, it in enumerate(its):
+                it["split"] = "train" if k < cut else "val"
+
+    @staticmethod
+    def _new_burst(a: str, b: str) -> bool:
+        """檔名是「場次_影格編號」就看隔幾格；沒有影格編號（匯入的圖）就當成各自獨立的圖。"""
+        ma, mb = (re.search(r"_(\d{7})$", Path(x).stem) for x in (a, b))
+        return int(mb[1]) - int(ma[1]) > BURST_GAP if ma and mb else a != b
 
     def write(self, zf) -> dict:
         if not self.items:
