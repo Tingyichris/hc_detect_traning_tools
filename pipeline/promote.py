@@ -20,7 +20,7 @@ from pathlib import Path
 from common import load_config
 from evaluate import evaluate
 
-PROD_DEFAULT = "D:/AI/plate_detect/plate_detector/constants.py"
+PROD_DEFAULT = "D:/AI/plate_detect/device/plate_detector/constants.py"
 
 
 def guard_production(cfg, model_path: Path):
@@ -32,7 +32,7 @@ def guard_production(cfg, model_path: Path):
     if names <= {"plate"}:
         return
     p = cfg.get("production_constants", PROD_DEFAULT)
-    hint = ("  自己改的方法：打開 D:/AI/plate_detect/plate_detector/constants.py，"
+    hint = ("  自己改的方法：打開 D:/AI/plate_detect/device/plate_detector/constants.py，"
             "把 INFERENCE_TARGET_CLASS 設成 \"plate\"（只收盤子）；改回 \"\" 則收全部類別。")
     print(f"\n新模型有這些類別：{sorted(names)}")
     if not p or not Path(p).exists():

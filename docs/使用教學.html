@@ -66,7 +66,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 </tr>
 <tr>
 <td><code>config\roi.json</code></td>
-<td>輸送帶範圍（ROI），格式和 <code>D:\AI\plate_detect\detector_config\*.json</code> 相同，目前是從 <code>windows_aoi.json</code> 複製來的</td>
+<td>輸送帶範圍（ROI），格式和 <code>D:\AI\plate_detect\device\detector_config\*.json</code> 相同，目前是從 <code>windows_aoi.json</code> 複製來的</td>
 </tr>
 <tr>
 <td><code>盤子標註工具.bat</code></td>
@@ -656,7 +656,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <li>可以分幾次做，沒做完也不擋訓練；資料集摘要會寫出還有多少塊沒確認。</li>
 </ul>
 <p>類別編號已經固定（plate＝0、food＝1），標註規則也不變（盤子不包含菜、用 group_id 綁定）。</p>
-<p><strong>換版提醒</strong>：有「菜」類別的模型換上時，換版程式會自動把正式系統（<code>D:\AI\plate_detect</code>）的 <code>INFERENCE_TARGET_CLASS</code> 設成 <code>"plate"</code>，原檔會先備份，否則菜會被當成盤子。設定檔的 <code>production_constants</code> 留空，就改成只提醒、不自動改。要自己改：打開 <code>D:\AI\plate_detect\plate_detector\constants.py</code>，<code>INFERENCE_TARGET_CLASS = "plate"</code> 是只收盤子，<code>""</code> 是收全部類別。</p>
+<p><strong>換版提醒</strong>：有「菜」類別的模型換上時，換版程式會自動把正式系統（<code>D:\AI\plate_detect</code>）的 <code>INFERENCE_TARGET_CLASS</code> 設成 <code>"plate"</code>，原檔會先備份，否則菜會被當成盤子。設定檔的 <code>production_constants</code> 留空，就改成只提醒、不自動改。要自己改：打開 <code>D:\AI\plate_detect\device\plate_detector\constants.py</code>，<code>INFERENCE_TARGET_CLASS = "plate"</code> 是只收盤子，<code>""</code> 是收全部類別。</p>
 <h3>為什麼標註裡有「菜」</h3>
 <p>規則是「盤子不包含菜」，所以盤子上被菜蓋住的那一塊，會自動標成「菜」，用來把盤子挖空。<code>food</code> 關閉時，建資料集<strong>只輸出盤子</strong>，「菜」只負責挖空，不會變成訓練類別。升級加入菜之後，「菜」也會變成訓練類別。不管哪一種，這些「菜」形狀都要保留，不要刪掉，刪了盤子就會把菜包進去。</p>
 <h3>品項：替每盤菜取名字</h3>
@@ -693,7 +693,7 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <li>沒命名的菜不擋建立資料集，盤子和菜照常進 YOLO 訓練。標成「不是菜」的，菜的形狀不會輸出。</li>
 </ul>
 <p><strong>Colab</strong>：一樣按「全部執行」。第 7b 格會自動判斷：至少 2 道菜夠張數（預設每道 30 張）才訓練品項模型，產生 <code>dish_best.pt</code>；不夠就跳過，並列出還差哪幾道。</p>
-<p><strong>換版</strong>：「換上最新模型」會把同一次訓練的 <code>dish_best.pt</code> 一起換成 <code>models\current_dish.pt</code>，舊的備份到 <code>models\history\</code>。有品項模型之後，錄影切圖時會順便猜每盤是什麼菜。猜的結果要等你在品項頁確認後才算數。盤子模型和品項模型分開判斷：盤子模型沒有比較好而不換時，品項模型還是會換上。同時會轉成 <code>dish.onnx</code>，連同菜單放進正式系統的 <code>D:\AI\plate_detect\models\</code>，重新啟動 plate_detect 後生效（<code>production_constants</code> 留空就不放）。</p>
+<p><strong>換版</strong>：「換上最新模型」會把同一次訓練的 <code>dish_best.pt</code> 一起換成 <code>models\current_dish.pt</code>，舊的備份到 <code>models\history\</code>。有品項模型之後，錄影切圖時會順便猜每盤是什麼菜。猜的結果要等你在品項頁確認後才算數。盤子模型和品項模型分開判斷：盤子模型沒有比較好而不換時，品項模型還是會換上。同時會轉成 <code>dish.onnx</code>，連同菜單放進正式系統的 <code>D:\AI\plate_detect\device\models\</code>，重新啟動 plate_detect 後生效（<code>production_constants</code> 留空就不放）。</p>
 <h3>匯出某道菜的圖和標記</h3>
 <p>主控台第 5 列「建立資料集」按「更多 → 匯出某道菜」，點選菜名（可以選好幾道）再按「匯出」。完成後會自動打開資料夾。</p>
 <ul>

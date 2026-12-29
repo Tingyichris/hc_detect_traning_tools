@@ -27,7 +27,7 @@ camera_exposure: auto    # auto＝自動；數字＝手動曝光（-5≈1/32 秒
 record_video: false      # 啟動時就錄原始影片（執行中按 r 也可切換）
 
 # ROI：只保留輸送帶範圍（外面塗黑、裁到範圍外框）
-# 格式和 D:/AI/plate_detect/detector_config/*.json 相同（0~1 正規化頂點），可以互相複製使用
+# 格式和 D:/AI/plate_detect/device/detector_config/*.json 相同（0~1 正規化頂點），可以互相複製使用
 # 目前這份是從 plate_detect 的 windows_aoi.json（1 號鏡頭用的）複製過來的
 # 重畫：python pipeline/make_roi.py；留空 = 不套 ROI
 roi_file: D:/AI_train/config/roi.json
@@ -86,7 +86,7 @@ weights_dir: "G:/我的雲端硬碟/hc_訓練/weights"          # Colab 存模�
 # ---------- 正式系統 ----------
 # 換上有「菜」類別的新模型時，自動把正式系統設成只收盤子（INFERENCE_TARGET_CLASS = "plate"），原檔會備份
 # 留空 = 不自動改，只提醒。自己改：打開這個檔案，INFERENCE_TARGET_CLASS 設 "plate"（只收盤子）或 ""（全部類別）
-production_constants: D:/AI/plate_detect/plate_detector/constants.py
+production_constants: D:/AI/plate_detect/device/plate_detector/constants.py
 
 # ---------- 路徑 ----------
 sessions_dir: D:/AI_train/work/sessions
