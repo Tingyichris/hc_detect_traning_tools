@@ -571,7 +571,8 @@ def build_view(idx: Index, cfg) -> dict:
         units[rep["key"]] = {"id": rep["key"], "members": [E[i]["key"] for i in g], "thumb": rep["geo"],
                              "dish": dish, "guess": guess, "conf": round(conf, 3), "session": rep["session"],
                              "bucket": rep["bucket"], "rel": rep["rel"], "pieces": rep.get("pieces", 1),
-                             "sharp": rep.get("sharp", 0), "_c": c}
+                             "sharp": rep.get("sharp", 0), "edited": sum(bool(E[i].get("edited")) for i in g),
+                             "_c": c}
 
     sections = []
     free = [u for u in units.values() if not u["dish"]]

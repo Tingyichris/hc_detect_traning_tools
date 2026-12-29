@@ -355,6 +355,7 @@ def api_dish_patch(req):
         rep = ents[rk]
         return {"id": uid, "members": [rk] + [k for k in mem if k != rk], "thumb": rep["geo"],
                 "pieces": rep.get("pieces", 1), "sharp": rep.get("sharp", 0), "dish": rep.get("dish"),
+                "edited": sum(bool(ents[k].get("edited")) for k in mem),
                 "rel": rep["rel"], "bucket": rep["bucket"], "session": rep["session"]}
 
     out = []
@@ -365,6 +366,27 @@ def api_dish_patch(req):
         fresh = [k for k in fresh if k not in add]
         out.append(info(u["id"], mem + add))
     return {"ok": True, "units": out, "extra": [info(k, [k]) for k in fresh]}
+
+
+def api_dish_export(req):
+    """品項頁挑好的盤子 → 圖和標記複製到新資料夾，並打開它。
+    同一張圖上其他盤的標記一律保留：不然會以為那些盤還沒畫、又畫一次，匯入後就重複了。"""
+    from export_dish import export
+    keys = {str(k) for k in req.get("keys", [])}
+    for k in keys:
+        safe_path(k.rsplit("#", 1)[0])
+    if not keys:
+        return {"ok": False, "msg": "沒有選圖"}
+    names = {d["id"]: d["name"] for d in D.load_menu(State.cfg)["dishes"]}
+    ents = Dish.idx.entries if Dish.idx else {}
+    ids = list(dict.fromkeys(e["dish"] for e in (ents.get(k, {}) for k in sorted(keys)) if e.get("dish") in names))
+    out, r = export(State.cfg, ids, names, keep_all=True, only=keys)
+    if out is None:
+        return {"ok": False, "msg": "選的圖都找不到了，按「重新猜」更新畫面再試"}
+    if req.get("open", True):
+        import os
+        os.startfile(str(out))
+    return {"ok": True, "folder": str(out), "images": r["st"]["張"], "plates": sum(r["plates"].values())}
 
 
 def _entry_write(key, dish=D.KEEP, extra=None):
@@ -513,7 +535,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush,
                   "/api/dish/assign": api_dish_assign, "/api/dish/menu": api_dish_menu,
-                  "/api/dish/patch": api_dish_patch}.get(urlparse(self.path).path)
+                  "/api/dish/patch": api_dish_patch, "/api/dish/export": api_dish_export}.get(urlparse(self.path).path)
             if fn is None:
                 return self._json({"ok": False, "msg": "not found"}, 404)
             return self._json(fn(req))

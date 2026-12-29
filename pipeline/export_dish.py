@@ -27,14 +27,21 @@ def exports_dir(cfg) -> Path:
     return Path(cfg["releases_dir"]).parent / "exports"
 
 
-def export(cfg, ids: list[str], names: dict[str, str], keep_all: bool = False) -> tuple[Path | None, dict]:
+def export(cfg, ids: list[str], names: dict[str, str], keep_all: bool = False,
+           only: set[str] | None = None) -> tuple[Path | None, dict]:
+    """only：只匯出這幾盤（"標註檔相對路徑#group_id"，品項頁自己挑的）；ids 就不看，沒取名的也可以。"""
     root, roles = Path(cfg["sessions_dir"]), class_roles(cfg)
     title = "、".join(names[i] for i in ids) if len(ids) <= 3 else f"{len(ids)}道菜"
+    if only:
+        title += f"_挑選{len(only)}盤" if title else f"挑選{len(only)}盤"
     title = re.sub(r'[\\/:*?"<>|]', "_", title)
     out = exports_dir(cfg) / f"{title}_{datetime.now():%Y%m%d_%H%M%S}"
     tmp = out.with_name(out.name + "_未完成")            # 做完才改名，中途停掉時看得出來不完整
     plates, st, manifest = Counter(), Counter(), {}
     files = [p for p in sorted(root.glob("*/*/*.json")) if p.name != "session.json"]
+    if only:
+        rels = {k.rsplit("#", 1)[0] for k in only}
+        files = [p for p in files if p.relative_to(root).as_posix() in rels]
     for n, jp in enumerate(files, 1):
         if n % 500 == 0:
             print(f"檢查標註檔 {n} / {len(files)}")
@@ -48,12 +55,12 @@ def export(cfg, ids: list[str], names: dict[str, str], keep_all: bool = False) -
         keep, hit = set(), []
         orig = {id(s): copy.deepcopy(s) for s in d.get("shapes", [])}
         gs = DSH.groups_of(d, roles)
-        for g in gs.values():
+        for gid, g in gs.items():
             dsh, _ = DSH.group_dish(g)
             if dsh in names and not g["food"] and not DSH.group_masks(g, d["imageHeight"], d["imageWidth"], gs)[1].any():
-                st["看不到菜"] += dsh in ids              # 被前盤擋住，看不到自己的菜（和品項頁一樣不算這道菜）
+                st["看不到菜"] += not only and dsh in ids              # 被前盤擋住，看不到自己的菜（和品項頁一樣不算這道菜）
                 dsh = None
-            chosen = dsh in ids
+            chosen = f"{jp.relative_to(root).as_posix()}#{gid}" in only if only else dsh in ids
             if chosen:
                 hit.append(dsh)
                 st["沒畫菜的框"] += not g["food"]
@@ -87,6 +94,9 @@ def export(cfg, ids: list[str], names: dict[str, str], keep_all: bool = False) -
         return None, {"plates": plates, "st": st}
     lines = [f"匯出時間：{datetime.now():%Y-%m-%d %H:%M}", f"圖片：{st['張']} 張", ""]
     lines += [f"{names[i]}（{i}）：{plates[i]} 盤" for i in ids]
+    rest = sum(n for i, n in plates.items() if i not in ids)
+    if rest:
+        lines.append(f"還沒取名或不是菜：{rest} 盤")
     lines += ["", "每張圖有兩個同名的檔案：.jpg 是圖片，.json 是標記（LabelMe 格式）。",
               "標記裡 plate 是盤子、food 是菜；group_id 相同的是同一盤；菜名在 description 和 flags 的 dish_name。",
               "同一張圖上別道菜的標記：" + ("有保留。" if keep_all else

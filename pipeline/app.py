@@ -694,7 +694,7 @@ class App(tk.Tk):
         f = tk.Frame(w, bg=BG)
         f.pack(padx=28, pady=22)
         tk.Label(f, text="要匯出哪道菜？（可以選好幾道）", bg=BG, fg=FG, font=(FAM, 12, "bold")).pack(anchor="w")
-        tk.Label(f, text="圖片和標記會複製到新資料夾，原本的檔案不會動", bg=BG, fg=MUTED, font=(FAM, 9)).pack(
+        tk.Label(f, text="會匯出這道菜的全部圖片，原本的檔案不會動。只要其中幾張請按「自己挑圖」", bg=BG, fg=MUTED, font=(FAM, 9)).pack(
             anchor="w", pady=(2, 10))
         lf = tk.Frame(f, bg=BG)
         lf.pack(fill="x")
@@ -726,6 +726,11 @@ class App(tk.Tk):
         b.pack(anchor="w", pady=(16, 0))
         Flat(b, "匯出", go, kind="primary").pack(side="left")
         Flat(b, "取消", w.destroy).pack(side="left", padx=(8, 0))
+        def pick_images():
+            w.destroy()
+            self.run("標註工具（品項）", ["label_server.py", "--page", "dish"])
+
+        Flat(b, "自己挑圖…", pick_images).pack(side="left", padx=(8, 0))
         Flat(b, "以前匯出的", lambda: self.open_path(Path(self.cfg["releases_dir"]).parent / "exports"), kind="link",
              size=9).pack(side="left", padx=(12, 0))
         w.grab_set()
