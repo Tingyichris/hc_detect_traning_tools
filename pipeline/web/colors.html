@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>算盤子顏色</title>
+<link rel="stylesheet" href="/theme.css">
+<style>
+header{height:52px;position:sticky;top:0;z-index:5}
+main{max-width:1080px;margin:0 auto;padding:18px 20px 110px}
+h1{font-size:18px;margin:0 0 4px}
+.lead{color:var(--muted);margin:0 0 16px;line-height:1.7}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+.top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.sw{width:30px;height:30px;border-radius:8px;border:1px solid #0002;flex:none}
+.top b{font-size:15px}
+.top select{font-size:15px;padding:7px 8px;min-width:120px}
+.top .r{margin-left:auto}
+.m{color:var(--muted)}
+.ths{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 10px}
+.ths img{width:118px;height:76px;object-fit:cover;border-radius:6px;background:#e3e8ee}
+.res{line-height:1.8}
+.good{color:var(--ok);font-weight:600}.bad{color:var(--alert);font-weight:600}
+#foot{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);padding:12px 20px;display:none;align-items:center;gap:12px;flex-wrap:wrap}
+#foot input{padding:9px 10px;font-size:14px;width:180px}
+#foot .primary{font-size:15px;padding:9px 22px}
+#sum{flex:1;min-width:220px;line-height:1.6}
+#toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);opacity:0;transition:opacity .2s;pointer-events:none;z-index:60;max-width:80%}
+#load{text-align:center;padding:70px 20px;color:var(--muted);font-size:14px;line-height:2}
+button:disabled{opacity:.5;cursor:default}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">算盤子顏色</div>
+  <div class="right"><span class="m">資料集</span><select id="ds"></select><button id="reset" title="回到自動分好的結果">重新分組</button></div>
+</header>
+<main>
+  <h1>這家店有這幾種盤子</h1>
+  <p class="lead">顏色是從已經標好的盤子自動算的。看照片確認名稱對不對，填店名，再按「存成顏色檔」。<br>兩組選同一個名稱就會合併；一組裡混了兩種盤子，就按「拆開」。</p>
+  <div id="load">讀取中…</div>
+  <div id="list"></div>
+</main>
+<div id="foot"><div id="sum"></div><input id="store" type="text" placeholder="店名" aria-label="店名"><button class="primary" id="save">存成顏色檔</button></div>
+<div id="toast"></div>
+<script>
+const $ = id => document.getElementById(id);
+let S = {}, working = false;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+let tt;
+function toast(t, ms = 4500) { $("toast").textContent = t; $("toast").style.opacity = 1; clearTimeout(tt); tt = setTimeout(() => $("toast").style.opacity = 0, ms); }
+async function call(body) {
+  if (working) return;
+  working = true; document.querySelectorAll("button,select").forEach(b => b.disabled = true);
+  try {
+    const r = await (await fetch("/api/colors", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)})).json();
+    if (r.ok === false) toast(r.msg); else { S = r; if (r.msg) toast(r.msg, 7000); }
+  } catch { toast("連不上標註工具，請重新打開「算盤子顏色」"); }
+  working = false; document.querySelectorAll("button,select").forEach(b => b.disabled = false);
+  draw();
+}
+const label = n => (S.labels || {})[n] || n;
+const list = (a, n) => a.map(([k, v]) => `${label(k)} ${Math.round(100 * v / n)}%`).join("、");
+function card(g) {
+  const sw = g.kind === "color" ? `hsl(${g.hue * 2} 70% 50%)` : {white: "#f5f5f5", gray: "#999", black: "#333"}[g.name] || "repeating-linear-gradient(45deg,#ccc 0 5px,#eee 5px 10px)";
+  let head, note = "";
+  if (g.kind === "color") {
+    head = `<select data-id="${g.id}" aria-label="顏色名稱"><option value="">（不使用）</option>${Object.entries(S.names).map(([k, v]) => `<option value="${k}"${k === g.name ? " selected" : ""}>${v}</option>`).join("")}</select>`;
+    if (g.name) {
+      const hit = k => Math.round(100 * ((g[k] || []).find(x => x[0] === g.name) || [0, 0])[1] / (g.checked || 1));
+      note = g.ranges.length ? `色相 H ${g.ranges.map(r => r.join("～")).join("、")}` : `<span class="bad">和別的顏色太接近，分不出來</span>`;
+      if (g.new) note += `<br>認對「${label(g.name)}」：現在 ${hit("now")}% → 新設定 <span class="${hit("new") >= Math.max(80, hit("now")) ? "good" : "bad"}">${hit("new")}%</span>` + (g.new.length > 1 ? `<span class="m">（新設定：${list(g.new, g.checked)}）</span>` : "");
+    } else note = `<span class="m">這組不會寫進設定</span>`;
+  } else if (g.kind === "plain") {
+    head = `<b>${label(g.name)}色一類</b>`;
+    note = `<span class="m">沒有明顯色相，由亮度判斷，不用設定。` + (g.new ? `新設定會認成：${list(g.new, g.checked)}` : "") + `</span>`;
+  } else {
+    head = `<b>其他</b>`;
+    note = `<span class="m">和上面都不像，每種又不到 12 個。如果是新的盤子顏色，請多拍、多標一些再建一次資料集。</span>`;
+  }
+  return `<div class="card"><div class="top"><span class="sw" style="background:${sw}"></span>${head}<span class="m">${g.n} 個盤子</span>${g.kind === "color" ? `<button class="r" data-split="${g.id}">拆開</button>` : ""}</div>
+<div class="ths">${g.thumbs.map(i => `<img loading="lazy" alt="盤子照片" src="/color_thumb?d=${esc(S.dataset)}&i=${i}">`).join("")}</div><div class="res">${note}</div></div>`;
+}
+function draw() {
+  $("ds").innerHTML = (S.datasets || []).map(d => `<option${d === S.dataset ? " selected" : ""}>${esc(d)}</option>`).join("");
+  const ready = !!S.groups;
+  $("load").style.display = ready ? "none" : ""; $("foot").style.display = ready ? "flex" : "none";
+  $("load").textContent = S.error ? "讀取失敗：" + S.error : `正在量每個盤子的顏色… ${S.done && S.done[1] ? `${S.done[0]} / ${S.done[1]} 張` : ""}`;
+  $("list").innerHTML = ready ? S.groups.map(card).join("") : "";
+  if (!ready) { if (S.busy) setTimeout(poll, 700); return; }
+  $("sum").innerHTML = S.new == null ? `共量了 ${S.plates} 個盤子` : `共量了 ${S.plates} 個盤子。有顏色的盤子認對：現在 ${S.now}% → 新設定 <span class="${S.new >= S.now ? "good" : "bad"}">${S.new}%</span>`;
+}
+async function poll() { try { const r = await (await fetch("/api/colors")).json(); if (r.ok === false) { toast(r.msg); return; } S = r; draw(); } catch { setTimeout(poll, 2000); } }
+$("list").addEventListener("change", e => { if (e.target.dataset.id) call({act: "name", id: +e.target.dataset.id, name: e.target.value}); });
+$("list").addEventListener("click", e => { if (e.target.dataset.split) call({act: "split", id: +e.target.dataset.split}); });
+$("ds").addEventListener("change", e => call({act: "load", dataset: e.target.value}));
+$("reset").onclick = () => call({act: "reset"});
+$("save").onclick = () => {
+  const store = $("store").value.trim();
+  if (!store) { toast("請先填店名"); $("store").focus(); return; }
+  if (S.new != null && S.new < S.now && !confirm(`注意：用這組顏色，認對的比例會變低（${S.now}% → ${S.new}%）。還是要存嗎？`)) return;
+  call({act: "save", store});
+};
+setInterval(() => fetch("/api/ping").catch(() => {}), 10000);
+call({act: "load"});
+</script>
+</body>
+</html>

@@ -545,6 +545,25 @@ img{max-width:100%;border:1px solid #e1e6ec;border-radius:6px}</style></head><bo
 <li><strong>訓練</strong>：在 Colab 直接全部執行（<code>DATA_SOURCE = 'latest'</code> 會自動用最新的 zip）。<code>MODEL</code> 可以改成目前的 best.pt 接著訓練；建議每隔幾輪用 <code>yolo26n-seg.pt</code> 從頭訓練一次。</li>
 <li><strong>換版</strong>：主控台按「換上最新模型」（或執行 <code>python D:\AI_train\pipeline\promote.py</code>），會自動抓最新的 best.pt。</li>
 </ol>
+<h2>算盤子顏色</h2>
+<p>每家店的盤子顏色不同。這個工具從<strong>已經標好的資料集</strong>自動算出有哪幾種顏色和它們的範圍，不用一個一個框盤子，也和軌道長度無關。</p>
+<ol>
+<li><strong>算</strong>：建立資料集之後，雙擊 <code>D:\AI_train\算盤子顏色.bat</code>，等約半分鐘。網頁會把盤子分成幾組，每組附照片。</li>
+<li><strong>確認名稱</strong>：看照片，名稱不對就從選單改。兩組選同一個名稱會合併；一組混了兩種盤子就按「拆開」；不要的選「（不使用）」。</li>
+<li><strong>存檔</strong>：填店名，按「存成顏色檔」。檔案在 <code>D:\AI_train\data\colors\店名_盤子顏色.json</code>，每家店一個。</li>
+<li><strong>匯入</strong>：把顏色檔拿到跑偵測的那台機器。<ul>
+<li>Windows：把檔案拖到 <code>D:\AI\plate_detect\匯入盤子顏色.bat</code> 上，或雙擊後選檔案。</li>
+<li>樹莓派：在 <code>device</code> 資料夾執行 <code>python import_colors.py 顏色檔</code>。</li>
+</ul>
+</li>
+<li><strong>重新啟動</strong>偵測程式。網站的「盤子設定」要有相同代碼（例如 <code>blue</code>）和價格，才能計價。</li>
+</ol>
+<ul>
+<li>匯入前會自動備份。要還原：在 <code>device</code> 資料夾執行 <code>python import_colors.py --restore</code>。</li>
+<li>每種顏色至少要標到 12 個盤子，太少的會放在「其他」，請多拍、多標一些再建一次資料集。</li>
+<li>白、灰、黑盤沒有色相，由亮度判斷，不用設定。紅和橘這種很接近的顏色可能分在同一組，請看照片確認。</li>
+<li>畫面上的「認對」是用同一批標註資料抽查的，換了鏡頭或燈光，要用現場的影片再確認。</li>
+</ul>
 <h2>設定檔與菜品開關</h2>
 <p>所有設定都在 <code>pipeline\config.yaml</code>，用記事本打開修改即可。下面列出最常調整的幾項。</p>
 <table>
