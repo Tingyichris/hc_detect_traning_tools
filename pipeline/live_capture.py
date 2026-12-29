@@ -37,6 +37,7 @@ from common import (REASON_TEXT, Roi, box_iou, class_roles, dhash, draw_shapes, 
 from dish import DishClassifier
 from foodinfer import infer_image
 from notify import toast
+import outliner
 from refine import plate_like, refine_all, refine_plate
 from review_report import build_report
 
@@ -239,6 +240,12 @@ def main():
     det_log = open(sdir / "detections.jsonl", "w", encoding="utf-8") if cfg.get("log_detections") else None
 
     analyzer = Analyzer(cfg)
+    engine = str(cfg.get("outline_model") or "mine")        # 找盤子一律用自己的模型；邊緣可以交給 SAM 2 描
+    if engine != "mine" and not sampling:
+        engine = "mine"                                      # 邊錄邊標要即時，SAM 2 來不及
+    if engine != "mine" and engine not in {e["key"] for e in outliner.available(cfg)}:
+        raise SystemExit(f"找不到 SAM 2 的模型檔：{outliner.sam_path(cfg, engine)}")
+    outlined = [0, 0]
     dish_cls = DishClassifier(cfg) if "food" in enabled_classes(cfg) else None
     last_save = {k: 0.0 for k in cfg["min_interval"]}
     last_hash = None
@@ -250,6 +257,7 @@ def main():
     print(f"Session：{sdir}")
     if sampling:
         print(f"影片切圖：每 {every} 秒挑最清楚的一格")
+        print(f"描邊：{outliner.ENGINES[engine]}" + ("（每盤約 3 秒，會比平常久很多）" if engine != "mine" else ""))
     else:
         print("先點一下錄影畫面視窗，再按：S=送審  R=錄影  P=暫停存檔  Q=結束")
     src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
@@ -273,7 +281,7 @@ def main():
                              verbose=False)[0]
         plates, missing, bucket, reasons = analyzer(result, h, w, frame)
         now = vtime if is_file else time.time()              # 影片用影片時間算存檔間隔
-        if sampling and analyzer.idx % 30 == 0:
+        if sampling and analyzer.idx % (30 if engine == "mine" else 5) == 0:
             done = f"{int(vtime) // 60}:{int(vtime) % 60:02d}"
             all_ = f"{int(total / src_fps) // 60}:{int(total / src_fps) % 60:02d}" if total else "?"
             print(f"處理到 {done} / {all_}　存檔 C:{saved['confident']} R:{saved['review']} E:{saved['empty']}")
@@ -317,6 +325,11 @@ def main():
             lm = make_labelme(f"{stem}.jpg", h, w, sp, sm, meta)
             if "food" in enabled_classes(cfg):   # 已升級加入菜：和舊資料一樣，從盤子推算出菜（高出盤緣的也算）
                 infer_image(lm, frame, class_roles(cfg), cfg["food_hull_ratio"])
+            if engine != "mine":
+                n_ok, n_bad = outliner.redo_labelme(cfg, lm, frame, engine)
+                outlined[0] += n_ok
+                outlined[1] += n_bad
+            if "food" in enabled_classes(cfg):
                 if dish_cls:
                     dish_cls(lm, frame)                # 有品項模型：順便猜每盤是什麼菜（人確認前不算數）
             write_json(sdir / bucket / f"{stem}.json", lm)
@@ -373,6 +386,8 @@ def main():
         det_log.close()
     cv2.destroyAllWindows()
     print(f"\n完成。存檔數 {saved} → {sdir}")
+    if engine != "mine":
+        print(f"{outliner.ENGINES[engine]} 描了 {outlined[0]} 盤" + (f"，{outlined[1]} 盤描不出來、保留你的模型描的" if outlined[1] else ""))
 
     report, pending = build_report(cfg)
     if saved["review"] or pending:

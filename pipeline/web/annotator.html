@@ -97,6 +97,8 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
     <span class="badge" id="hBadge"></span>
     <div class="reasons" id="hReasons"></div>
     <div class="right">
+      <span id="engBox" title="由誰描邊：「重描」和「智慧框選（S）」都用這個">描邊 <select id="engine"></select></span>
+      <button id="bRedo2" title="用左邊選的模型重新描：有選盤子＝只描那一盤；沒選＝整張圖每一盤（R）">重描</button>
       <button class="ghost" id="bHelp" title="快捷鍵">?</button>
       <button id="bPrev" title="上一張（A／←）">‹</button>
       <button id="bNext" title="下一張（D／→）">›</button>
@@ -152,7 +154,9 @@ kbd{font-family:inherit;font-size:11px;border:1px solid #ddd;border-bottom-width
       <table>
         <tr><td><kbd>V</kbd> 選取</td><td>點形狀選取；拖曳形狀＝移動；拖曳白色方點＝移動頂點；拖曳邊上的小圓點＝加頂點；右鍵點頂點＝刪除；拖曳空白處＝平移</td></tr>
         <tr><td><kbd>P</kbd> 多邊形</td><td>沿邊緣一點一點點；點回第一個點、雙擊或 <kbd>Enter</kbd> 完成；<kbd>Backspace</kbd>／右鍵刪上一點；<kbd>Esc</kbd> 取消</td></tr>
-        <tr><td><kbd>S</kbd> 智慧框選</td><td>把盤子框起來，自動找出盤面（含盤緣、挖掉菜），像 Roboflow 的 Smart Polygon</td></tr>
+        <tr><td><kbd>S</kbd> 智慧框選</td><td>把盤子框起來，自動找出盤面和菜（由上方「描邊」選的模型描），像 Roboflow 的 Smart Polygon</td></tr>
+        <tr><td><kbd>R</kbd> 重描</td><td>用上方「描邊」選的模型，重新描選起來的那一盤；沒有選盤子時，重描整張圖的每一盤。菜名不會變，不滿意按 <kbd>Ctrl</kbd>+<kbd>Z</kbd>。<br>
+          <b>SAM 2</b>：邊緣和菜描得最細，每盤約 3 秒。<b>SAM 2 大</b>：較慢，難的盤子再用。<b>我的權重</b>：你訓練的模型，很快。<b>只用顏色</b>：原本的智慧框選</td></tr>
         <tr><td><kbd>B</kbd> 筆刷</td><td>先選一個盤子：左鍵塗＝加範圍，右鍵或 <kbd>Shift</kbd>＋左鍵塗＝擦掉；<kbd>[</kbd> <kbd>]</kbd> 筆刷大小。沒選盤子時塗＝新增盤子</td></tr>
         <tr><td><kbd>1</kbd>～<kbd>9</kbd></td><td>選接下來畫的類別（上方類別列，由左到右）。要改已有形狀的類別，用右側的下拉選單</td></tr>
         <tr><td>＋ 新增類別</td><td>按類別列最右邊的「＋」，輸入名稱、選類型（盤子類／菜類／其他）。會存進設定檔，之後建資料集就會輸出這一類</td></tr>
@@ -202,7 +206,7 @@ function clsColor(l) {
   const i = CLS.findIndex(c => c.key === l); return CLS_COLORS[(i < 0 ? 0 : i) % CLS_COLORS.length];
 }
 async function loadClasses() {
-  try { const r = await api("/api/info"); if (r.classes && r.classes.length) CLS = r.classes; } catch (e) {}
+  try { const r = await api("/api/info"); if (r.classes && r.classes.length) CLS = r.classes; renderEngines(r.engines || []); } catch (e) {}
   if (!clsOf(label)) label = (CLS.find(c => c.role === "plate") || CLS[0]).key;
   renderLab();
 }
@@ -213,6 +217,54 @@ function renderLab() {
   document.querySelectorAll("#lab span").forEach(b => b.onclick = () => b.classList.contains("add") ? openClsDlg() : setLabel(b.dataset.l));
   document.querySelectorAll("#lab span[data-l]").forEach(b => b.classList.toggle("on", b.dataset.l === label));
 }
+// ---------------- 由誰描邊 ----------------
+let engine = localStorage.getItem("engine") || "sam2";
+function renderEngines(list) {
+  if (!list.some(e => e.key === engine)) engine = (list[0] || {key: "color"}).key;
+  $("#engine").innerHTML = list.map(e => `<option value="${e.key}">${e.name}</option>`).join("");
+  $("#engine").value = engine;
+}
+$("#engine").onchange = e => { engine = e.target.value; try { localStorage.setItem("engine", engine); } catch (x) {} e.target.blur(); };
+const boxOf = list => { const p = list.flatMap(s => s.points), xs = p.map(q => q[0]), ys = p.map(q => q[1]); return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+let redoing = false;
+const usedEng = new Set(["color"]);
+async function redoOutline() {
+  if (cur < 0 || !imgReady) return;
+  if (redoing) { toast("還在描，請等一下"); return; }
+  const s0 = sel >= 0 ? shapes[sel] : null;
+  if (s0 && s0.label === "_check") { convertCheck(sel); return; }
+  shapes.forEach((s, i) => { if (isPlate(s) && !Number.isInteger(s.group_id)) s.group_id = newGid(); });
+  let gids = [...new Set(shapes.filter(isPlate).map(s => s.group_id))];
+  const all = !s0;
+  if (s0) gids = gids.filter(g => g === s0.group_id);
+  if (!gids.length) { toast(s0 ? "這個形狀沒有盤子，不能重描" : "這張圖沒有盤子，先用 S 框一個"); return; }
+  const id = view_items[cur].id, name = $("#engine").selectedOptions[0].textContent, eng = engine;
+  let first = true, ok = 0, bad = 0, lost = 0;
+  redoing = true;
+  try {
+    for (const g of gids) {
+      busy(`${name} 描邊中…${gids.length > 1 ? `（${ok + bad + 1}／${gids.length}）` : ""}${usedEng.has(eng) ? "" : "　第一次要載入模型，約 15 秒"}`);
+      const mine = shapes.filter(s => s.group_id === g && s.label !== "_check"), before = JSON.stringify(mine);
+      const plates = mine.filter(isPlate), foods = mine.filter(isFood);
+      if (!plates.length) continue;
+      const r = await api("/api/outline", {id, engine: eng, box: boxOf(plates), foods: foods.map(f => boxOf([f])), group_id: g,
+        label: plates[0].label, flags: Object.assign({}, ...plates.map(p => p.flags || {})), others: others(g)});
+      usedEng.add(eng);
+      if (cur < 0 || view_items[cur].id !== id) return;        // 描的時候換到別張了：結果不要
+      if (!r.ok) { bad++; if (!all) { toast(r.msg + "，保留原本的", 3500); return; } continue; }
+      if (JSON.stringify(shapes.filter(s => s.group_id === g && s.label !== "_check")) !== before) { bad++; continue; }  // 描的時候你改過這盤：以你的為準
+      if (foods.length && !r.shapes.some(isFood)) { lost++; bad++; continue; }             // 原本有菜卻沒描到菜：保留原本的
+      if (first) { snapshot(); first = false; }
+      const keep = sel >= 0 ? shapes[sel] : null;
+      shapes = shapes.filter(s => !(s.group_id === g && s.label !== "_check")).concat(r.shapes);
+      sel = all ? shapes.indexOf(keep) : shapes.findIndex(s => s.group_id === g && isPlate(s));
+      ok++; changed();
+    }
+    toast(`${name} 描好 ${ok} 盤` + (bad ? `，${bad} 盤保留原本的${lost ? "（沒描到菜）" : ""}` : "") + (ok ? "。不滿意按 Ctrl+Z" : ""), 3500);
+  } catch (e) { toast("描邊失敗：" + e, 4000); }
+  finally { redoing = false; busy(""); }
+}
+
 let newRole = "other";
 function openClsDlg() {
   $("#cName").value = ""; $("#cKey").value = ""; $("#clsdlg").style.display = "flex"; setTimeout(() => $("#cName").focus(), 30);
@@ -555,7 +607,7 @@ function renderPanels() {
   const tips = {
     select: "點形狀選取，拖曳移動 · 拖白點改形狀 · 拖邊上小圓點加點 · 右鍵點白點刪除 · 拖空白處平移",
     polygon: `畫${nameOf(label)}：沿邊緣點擊 · 點回起點／雙擊／Enter 完成 · Backspace 刪上一點 · Esc 取消`,
-    smart: "智慧框選：把一個盤子框起來，自動找出盤面並挖掉菜",
+    smart: "智慧框選：把一個盤子框起來，自動找出盤面和菜（由上方「描邊」選的模型描）",
     brush: (sel >= 0 ? "筆刷：左鍵加、右鍵或 Shift 擦" : "筆刷：沒選盤子時塗＝新增盤子；先點選盤子再塗可修改") + ` · [ ] 大小（${brushR}）`,
   };
   $("#hTool").textContent = tips[tool];
@@ -621,11 +673,13 @@ async function smartBox(a, b, removeShape) {
   const box = [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1])];
   if (!removeShape && ((box[2] - box[0]) * V.s < 8 || (box[3] - box[1]) * V.s < 8)) return;
   const gid = newGid();
+  const id0 = view_items[cur].id;
   busy("智慧框選中…");
-  const r = await api("/api/smart", {id: view_items[cur].id, box, group_id: gid, others: others(null),
+  const r = await api("/api/smart", {id: id0, box, engine, group_id: gid, others: others(null),
                                      label: roleOf(label) === "plate" ? label : "plate"});
   busy("");
-  if (!r.ok || !r.shapes.length) { toast("找不到盤面：" + (r.msg || "請改用多邊形")); return; }
+  if (cur < 0 || view_items[cur].id !== id0) return;      // 描的時候換到別張了
+  if (!r.ok || !r.shapes.length) { toast("找不到盤面：" + (r.msg || "請改用多邊形") + "。可以在上方換一種描邊再試", 4000); return; }
   snapshot();
   if (removeShape) shapes = shapes.filter(s => s !== removeShape);
   shapes.push(...r.shapes);
@@ -771,6 +825,7 @@ window.addEventListener("keydown", e => {
   else if (k === "p") setTool("polygon");
   else if (k === "s") setTool("smart");
   else if (k === "b") setTool("brush");
+  else if (k === "r") redoOutline();
   else if (/^[1-9]$/.test(k) && CLS[+k - 1]) setLabel(CLS[+k - 1].key);
   else if (k === "f") fit();
   else if (k === "h") { showAll = !showAll; render(); }
@@ -787,6 +842,7 @@ function zoomBy(f) { const cx = cw / 2, cy = ch / 2; V.x = cx - (cx - V.x) * f; 
 // ---------------- 介面事件 ----------------
 document.querySelectorAll("#tools [data-t]").forEach(b => b.onclick = () => setTool(b.dataset.t));
 
+$("#bRedo2").onclick = redoOutline;
 $("#bUndo").onclick = undo; $("#bRedo").onclick = redo; $("#bFit").onclick = fit;
 $("#bEye").onclick = () => { showAll = !showAll; render(); };
 $("#bOk").onclick = confirmIt; $("#bDiscard").onclick = discardIt; $("#bPrev").onclick = prev; $("#bNext").onclick = next;

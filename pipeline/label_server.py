@@ -22,6 +22,7 @@ import numpy as np
 from common import (PIPELINE_DIR, REASON_PRIORITY, REASON_TEXT, add_class, class_list, class_roles, load_config,
                     plate_geometry, read_json, write_json)
 import dish as D
+import outliner as OL
 from foodinfer import SUSPECT_TEXT
 from refine import plate_like, refine_plate
 
@@ -130,8 +131,27 @@ def group_mask(shapes, h, w):
     return m
 
 
+def api_outline(req):
+    """重新描一盤（或智慧框選拉的框）：engine 決定由誰描（SAM 2、我的權重、只用顏色）。
+    box：盤子的框；foods：現有的菜的框（沒有就由程式自己找）；flags：盤子原本的 flags（菜名等，照舊）。"""
+    engine = req.get("engine", "sam2")
+    if engine not in {e["key"] for e in OL.available(State.cfg)}:
+        return {"ok": False, "msg": f"「{OL.ENGINES.get(engine, engine)}」的模型檔不在 models 資料夾"}
+    ip = safe_path(req["id"]).with_suffix(".jpg")
+    img = cv2.imread(str(ip))
+    h, w = img.shape[:2]
+    others = group_mask(req.get("others", []), h, w) > 0
+    res = OL.outline(State.cfg, img, req["box"], engine, req.get("foods"), others, (str(ip), ip.stat().st_mtime))
+    if res is None:
+        return {"ok": False, "msg": "我的權重在這裡沒有找到盤子" if engine == "mine" else "描不出盤子"}
+    return {"ok": True, "state": "ok",
+            "shapes": OL.make_shapes(res, req.get("group_id"), engine, req.get("label", "plate"), req.get("flags"))}
+
+
 def api_smart(req):
-    """智慧框選：在框內用顏色找出盤面（挖掉菜）。"""
+    """智慧框選：在框內找出盤面（挖掉菜）。engine 沒給或是 color＝用顏色找。"""
+    if req.get("engine", "color") != "color":
+        return api_outline(req)
     jp = safe_path(req["id"])
     img = cv2.imread(str(jp.with_suffix(".jpg")))
     h, w = img.shape[:2]
@@ -512,7 +532,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             if u.path == "/api/info":
                 State.cfg = load_config(State.cfg_path)       # 重新讀，拿到最新的類別
-                return self._json({"reasons": REASON_TEXT, "classes": class_list(State.cfg)})
+                return self._json({"reasons": REASON_TEXT, "classes": class_list(State.cfg),
+                                   "engines": OL.available(State.cfg)})
         except Exception as e:  # noqa: BLE001
             return self._json({"ok": False, "msg": str(e)}, 400)
         self._json({"ok": False, "msg": "not found"}, 404)
@@ -533,7 +554,7 @@ class Handler(BaseHTTPRequestHandler):
             if urlparse(self.path).path == "/api/shutdown":     # 主控台要開始別的工作時會叫它關掉
                 State.quit = True
                 return self._json({"ok": True})
-            fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush,
+            fn = {"/api/save": api_save, "/api/smart": api_smart, "/api/brush": api_brush, "/api/outline": api_outline,
                   "/api/dish/assign": api_dish_assign, "/api/dish/menu": api_dish_menu,
                   "/api/dish/patch": api_dish_patch, "/api/dish/export": api_dish_export}.get(urlparse(self.path).path)
             if fn is None:

@@ -193,6 +193,15 @@ class App(tk.Tk):
         self._add(a, "選擇影片", self.pick_videos, side="right")
         self._add(l, "處理最新的影片", self.latest_video, kind="link")
         self._add(l, "影片資料夾", lambda: self.open_path(self.cfg["videos_dir"]), kind="link", task=False)
+        import outliner
+        c0 = load_config(CFG_PATH)
+        if any(e["key"] == "sam2" for e in outliner.available(c0)):       # 有放 SAM 2 模型檔才出現
+            self.v_outline = tk.StringVar(value="sam2" if c0.get("outline_model") == "sam2" else "mine")
+            tk.Label(l, text="描邊：", bg=BG, fg=MUTED, font=(FAM, 9)).pack(side="left", padx=(8, 0))
+            for val, name in (("mine", "我的權重（快）"), ("sam2", "SAM 2（細，慢）")):
+                tk.Radiobutton(l, text=name, value=val, variable=self.v_outline, command=self.set_outline, bg=BG, fg=FG,
+                               activebackground=BG, selectcolor=BG, font=(FAM, 9), bd=0, highlightthickness=0,
+                               cursor="hand2").pack(side="left")
 
         a, l = self._row(body, "4", "審查標註", "在瀏覽器開啟標註工具：多邊形、智慧框選、筆刷、縮放。空白鍵確認、K 丟棄、? 看快捷鍵")
         self.btn_review = self._add(a, "開始審查", lambda: self.run("標註工具", ["label_server.py"]),
@@ -221,6 +230,13 @@ class App(tk.Tk):
         self._add(l, "只評估", self.run_evaluate, kind="link")
         self._add(l, "模型資料夾", lambda: self.open_path(ROOT / "models"), kind="link", task=False)
         self._add(l, "錄影資料夾", lambda: self.open_path(self.cfg["sessions_dir"]), kind="link", task=False)
+
+    def set_outline(self):
+        v = self.v_outline.get()
+        set_cfg_value("outline_model", v)
+        self.cfg["outline_model"] = v
+        self.log("切圖時改由 SAM 2 描邊（盤子還是由你的模型找）。每盤約 3 秒，影片長的話會跑很久。\n" if v == "sam2"
+                 else "切圖時由你的權重描邊。\n")
 
     # ---------- 底部：狀態＋可收合的紀錄 ----------
     def _build_footer(self):
